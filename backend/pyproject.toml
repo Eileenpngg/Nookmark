@@ -1,0 +1,21 @@
+[project]
+name = "nookmark-backend"
+version = "0.1.0"
+description = "Nookmark API: save dream-home reels, categorise, export to Excel"
+requires-python = ">=3.14"
+dependencies = [
+    "fastapi>=0.165.2",
+    "pydantic-settings>=2.16.4",
+    "sqlalchemy>=2.1.10",
+    "uvicorn[standard]>=0.55.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.18.0",
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

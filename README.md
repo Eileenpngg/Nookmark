@@ -1,1 +1,46 @@
 # Nookmark
+
+Paste links to saved Instagram/TikTok reels about dream homes, furniture and layouts. Nookmark fetches basic details, sorts each item into a category with an LLM, lets you add prices, and exports a categorised Excel sheet.
+
+Input is pasted links only. Nookmark never logs in to Instagram or TikTok and never scrapes accounts.
+
+## Stack
+
+- **Backend:** FastAPI, SQLAlchemy, SQLite (PostgreSQL later), Python 3.14, managed with [uv](https://docs.astral.sh/uv/)
+- **Frontend:** React + TypeScript, built with Vite. A thin client: all logic lives in the API.
+- **Runtime:** Docker Compose. Both containers run as non-root users.
+
+## Run it
+
+```bash
+docker compose up --build
+```
+
+| What | URL |
+|---|---|
+| App | http://localhost:5180 |
+| API | http://localhost:8100 |
+| API docs (Swagger) | http://localhost:8100/docs |
+
+Code changes reload automatically: `backend/app` and `frontend/src` are mounted into the containers.
+
+## Tests
+
+```bash
+cd backend
+uv run pytest
+```
+
+Tests use an in-memory database, never the real one.
+
+## Configuration
+
+Copy `.env.example` to `.env` for local settings. `.env` is git-ignored; never commit secrets.
+
+## API
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/health` | API and database are up |
+
+More endpoints arrive in Phase 1.

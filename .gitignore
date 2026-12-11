@@ -1,0 +1,18 @@
+# Local AI instructions (never commit)
+CLAUDE.md
+.claude/
+
+# Secrets
+.env
+
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+
+# Local database
+data/
+*.db
+
+# OS
+.DS_Store

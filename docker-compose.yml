@@ -1,0 +1,29 @@
+name: nookmark
+
+services:
+  backend:
+    build: ./backend
+    # --reload restarts the API when files in ./backend/app change
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+    environment:
+      DATABASE_URL: sqlite:////app/data/nookmark.db
+      CORS_ORIGINS: http://localhost:5180
+    ports:
+      - "8100:8000"
+    volumes:
+      - ./backend/app:/app/app
+      - db-data:/app/data
+
+  frontend:
+    build: ./frontend
+    environment:
+      VITE_API_URL: http://localhost:8100
+    ports:
+      - "5180:5180"
+    volumes:
+      - ./frontend/src:/app/src
+    depends_on:
+      - backend
+
+volumes:
+  db-data:
