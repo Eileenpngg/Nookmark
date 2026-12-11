@@ -42,5 +42,9 @@ Copy `.env.example` to `.env` for local settings. `.env` is git-ignored; never c
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/health` | API and database are up |
-
-More endpoints arrive in Phase 1.
+| POST | `/items` | Save a pasted link (optional title) |
+| GET | `/items?category=` | List items, newest first, optional category filter |
+| GET | `/items/{id}` | One item |
+| PATCH | `/items/{id}` | Change title, category, item name or price (only fields sent) |
+| DELETE | `/items/{id}` | Delete an item |
+| GET | `/items/export` | Excel export (not built yet: returns 501) |
