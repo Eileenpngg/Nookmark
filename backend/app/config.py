@@ -1,12 +1,17 @@
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     """App settings, read from environment variables (or a local .env file)."""
 
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    # Project-root .env when run from backend/, or backend/.env. Docker passes env vars directly.
+    model_config = SettingsConfigDict(env_file=("../.env", ".env"), extra="ignore")
 
     database_url: str = "sqlite:///./data/nookmark.db"
+    # SecretStr: never shown in logs, errors or repr.
+    groq_api_key: SecretStr = SecretStr("")
+    groq_model: str = "qwen/qwen3.8-27b"
     # Comma-separated list of frontend origins allowed to call the API.
     cors_origins: str = "http://localhost:5180"
 

@@ -5,14 +5,16 @@ description = "Nookmark API: save dream-home reels, categorise, export to Excel"
 requires-python = ">=3.14"
 dependencies = [
     "fastapi>=0.165.2",
+    "httpx2>=2.18.1",
+    "pillow>=13.0.0",
     "pydantic-settings>=2.16.4",
+    "python-multipart>=0.0.34",
     "sqlalchemy>=2.1.10",
     "uvicorn[standard]>=0.55.0",
 ]
 
 [dependency-groups]
 dev = [
-    "httpx2>=2.18.0",
     "pytest>=9.2.0",
 ]
 

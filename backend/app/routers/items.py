@@ -5,6 +5,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db import get_db
+from app.fetch import fetch_details
+from app.links import InvalidLink, parse_link
 from app.models import Category, Item
 from app.schemas import ItemCreate, ItemRead, ItemUpdate
 
@@ -22,8 +24,26 @@ def get_item_or_404(item_id: int, db: Session) -> Item:
 
 @router.post("", status_code=status.HTTP_201_CREATED)
 def create_item(body: ItemCreate, db: DB) -> ItemRead:
-    """Save a pasted link. Fetching details and categorising come in later steps."""
-    item = Item(url=str(body.url), title=body.title)
+    """Save a pasted TikTok or Instagram link. Anything else is rejected with 422."""
+    try:
+        link = parse_link(str(body.url))
+    except InvalidLink as err:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(err)) from err
+
+    # Best effort: if the page can't be read, the item is still saved.
+    details = fetch_details(link)
+    caption = details.caption if details else None
+    thumbnail = details.thumbnail_url if details else None
+    if thumbnail and (not thumbnail.startswith("https://") or len(thumbnail) > 2048):
+        thumbnail = None
+
+    item = Item(
+        url=link.url,
+        platform=link.platform,
+        # A title the user typed wins over the fetched caption.
+        title=body.title or (caption[:300] if caption else None),
+        thumbnail_url=thumbnail,
+    )
     db.add(item)
     db.commit()
     db.refresh(item)

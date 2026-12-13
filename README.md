@@ -48,3 +48,4 @@ Copy `.env.example` to `.env` for local settings. `.env` is git-ignored; never c
 | PATCH | `/items/{id}` | Change title, category, item name or price (only fields sent) |
 | DELETE | `/items/{id}` | Delete an item |
 | GET | `/items/export` | Excel export (not built yet: returns 501) |
+| POST | `/identify` | Upload a screenshot (`image`) and `country` (MY/SG): returns what the product is, plus Shopee/Lazada/IKEA search links |
