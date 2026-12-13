@@ -24,6 +24,14 @@ docker compose up --build
 
 Code changes reload automatically: `backend/app` and `frontend/src` are mounted into the containers.
 
+## Chrome extension
+
+1. Start the backend (`docker compose up`).
+2. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, pick the `extension/` folder.
+3. On any page with a reel, click the Nookmark icon, drag a box around an item, pick your country, then **Confirm**.
+
+Permissions: `activeTab` (screenshot only the tab you clicked the icon on, only after you click), `scripting` (show the selector), `storage` (remember your country), and network access to `http://localhost:8100` only. The screenshot is cropped in your browser and sent only after you press Confirm.
+
 ## Tests
 
 ```bash

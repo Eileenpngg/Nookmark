@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Nookmark",
+  "version": "0.1.0",
+  "description": "Box an item in a home reel, find what it is and where to buy it.",
+  "action": {
+    "default_title": "Nookmark: select an item"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": ["http://localhost:8100/"]
+}
