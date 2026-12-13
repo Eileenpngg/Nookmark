@@ -29,17 +29,35 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     identify(message.imageDataUrl, message.country).then(sendResponse);
     return true;
   }
+
+  if (message.type === "save") {
+    // The page address comes from Chrome (sender.tab), not from the page itself.
+    save(message.imageDataUrl, message.country, message.identification, sender.tab.url).then(sendResponse);
+    return true;
+  }
   return false;
 });
 
-async function identify(imageDataUrl, country) {
-  try {
-    const image = await (await fetch(imageDataUrl)).blob();
-    const form = new FormData();
-    form.append("image", image, "screenshot.jpg");
-    form.append("country", country);
+async function save(imageDataUrl, country, identification, sourceUrl) {
+  const form = new FormData();
+  form.append("image", await (await fetch(imageDataUrl)).blob(), "screenshot.jpg");
+  form.append("country", country);
+  form.append("identification", JSON.stringify(identification));
+  if (sourceUrl?.startsWith("http")) form.append("source_url", sourceUrl.slice(0, 2048));
+  return post("/items/screenshot", form);
+}
 
-    const response = await fetch(`${API_URL}/identify`, { method: "POST", body: form });
+async function identify(imageDataUrl, country) {
+  const form = new FormData();
+  form.append("image", await (await fetch(imageDataUrl)).blob(), "screenshot.jpg");
+  form.append("country", country);
+  return post("/identify", form);
+}
+
+// POST a form to the backend. Always resolves to { ok, result } or { ok: false, error }.
+async function post(path, form) {
+  try {
+    const response = await fetch(`${API_URL}${path}`, { method: "POST", body: form });
     const body = await response.json().catch(() => ({}));
     if (response.ok) return { ok: true, result: body };
 

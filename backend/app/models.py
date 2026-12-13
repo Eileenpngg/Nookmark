@@ -1,34 +1,46 @@
 from datetime import UTC, datetime
 from decimal import Decimal
-from enum import StrEnum
 
-from sqlalchemy import DateTime, Enum, Numeric, String
+from sqlalchemy import Boolean, DateTime, Enum, LargeBinary, Numeric, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
-
-
-class Category(StrEnum):
-    furniture = "furniture"
-    layout = "layout"
-    decor = "decor"
+from app.enums import Country, ProductType
 
 
 class Item(Base):
-    """One saved reel link and what we know about it."""
+    """One saved item: what it is, where it was seen, and (once chosen) where to buy it."""
 
     __tablename__ = "items"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    url: Mapped[str] = mapped_column(String(2048))
-    # Filled in by later steps (platform detection, oEmbed fetch, LLM).
+
+    # Where the item was seen (the reel's page). Optional.
+    url: Mapped[str | None] = mapped_column(String(2048))
     platform: Mapped[str | None] = mapped_column(String(20))
     title: Mapped[str | None] = mapped_column(String(300))
     thumbnail_url: Mapped[str | None] = mapped_column(String(2048))
-    category: Mapped[Category | None] = mapped_column(Enum(Category, native_enum=False))
+
+    # What it is (from the vision model, editable by the user).
     item_name: Mapped[str | None] = mapped_column(String(200))
+    product_type: Mapped[ProductType | None] = mapped_column(Enum(ProductType, native_enum=False))
+    colour: Mapped[str | None] = mapped_column(String(80))
+    material: Mapped[str | None] = mapped_column(String(80))
+    style: Mapped[str | None] = mapped_column(String(80))
+    brand: Mapped[str | None] = mapped_column(String(60))
+    search_phrase: Mapped[str | None] = mapped_column(String(80))
+
+    # Where to buy it. Price and link come from a real shop listing or the user, never the AI.
+    country: Mapped[Country | None] = mapped_column(Enum(Country, native_enum=False))
+    currency: Mapped[str | None] = mapped_column(String(3))
     # Numeric, not float: money must not pick up rounding errors.
     price: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    shop_url: Mapped[str | None] = mapped_column(String(2048))
+
+    # The cleaned screenshot. Deferred: only loaded when asked for, so lists stay fast.
+    image: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
+    has_image: Mapped[bool] = mapped_column(Boolean, default=False)
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC)
     )

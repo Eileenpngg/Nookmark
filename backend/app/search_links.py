@@ -1,13 +1,8 @@
 """v1 search links: ready-made shop searches for a phrase. Free, and always works."""
 
-from enum import StrEnum
 from urllib.parse import quote, urlencode
 
-
-class Country(StrEnum):
-    MY = "MY"
-    SG = "SG"
-
+from app.enums import Country
 
 # {q} is replaced with the URL-encoded search phrase.
 SHOP_SEARCH_URLS: dict[Country, dict[str, str]] = {

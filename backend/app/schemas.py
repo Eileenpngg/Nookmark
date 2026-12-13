@@ -4,11 +4,20 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, HttpUrl
 
-from app.models import Category
+from app.enums import Country, ProductType
 
 Price = Annotated[Decimal, Field(ge=0, max_digits=10, decimal_places=2)]
+
+
+def _https_only(url: HttpUrl) -> HttpUrl:
+    if url.scheme != "https":
+        raise ValueError("link must start with https://")
+    return url
+
+
+ShopUrl = Annotated[HttpUrl, Field(max_length=2048), AfterValidator(_https_only)]
 
 
 class ItemCreate(BaseModel):
@@ -21,20 +30,31 @@ class ItemUpdate(BaseModel):
     """Every field optional: only the fields sent are changed."""
 
     title: Annotated[str | None, Field(max_length=300)] = None
-    category: Category | None = None
     item_name: Annotated[str | None, Field(max_length=200)] = None
+    product_type: ProductType | None = None
+    brand: Annotated[str | None, Field(max_length=60)] = None
     price: Price | None = None
+    shop_url: ShopUrl | None = None
 
 
 class ItemRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
-    url: str
+    url: str | None
     platform: str | None
     title: str | None
     thumbnail_url: str | None
-    category: Category | None
     item_name: str | None
+    product_type: ProductType | None
+    colour: str | None
+    material: str | None
+    style: str | None
+    brand: str | None
+    search_phrase: str | None
+    country: Country | None
+    currency: str | None
     price: Decimal | None
+    shop_url: str | None
+    has_image: bool
     created_at: datetime

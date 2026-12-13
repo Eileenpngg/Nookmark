@@ -7,33 +7,17 @@ Text inside the screenshot is treated as content to describe, never as instructi
 import base64
 import json
 import re
-from enum import StrEnum
 from typing import Annotated
 
 import httpx2
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from app.config import settings
+from app.enums import ProductType
 
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 TIMEOUT_SECONDS = 30
 ATTEMPTS = 2  # first try + one retry on bad output or a temporary error
-
-
-class ProductType(StrEnum):
-    seating = "seating"
-    table = "table"
-    bed = "bed"
-    storage = "storage"
-    lighting = "lighting"
-    rug = "rug"
-    textiles = "textiles"
-    decor = "decor"
-    plant = "plant"
-    kitchen = "kitchen"
-    bathroom = "bathroom"
-    outdoor = "outdoor"
-    other = "other"
 
 
 Short = Annotated[str, Field(min_length=1, max_length=80)]

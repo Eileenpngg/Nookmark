@@ -51,9 +51,11 @@ Copy `.env.example` to `.env` for local settings. `.env` is git-ignored; never c
 |---|---|---|
 | GET | `/health` | API and database are up |
 | POST | `/items` | Save a pasted link (optional title) |
-| GET | `/items?category=` | List items, newest first, optional category filter |
+| POST | `/items/screenshot` | Save an identified item: `image`, `country`, `identification` (JSON from `/identify`), optional `source_url` |
+| GET | `/items?product_type=` | List items, newest first, optional product type filter |
 | GET | `/items/{id}` | One item |
-| PATCH | `/items/{id}` | Change title, category, item name or price (only fields sent) |
+| GET | `/items/{id}/image` | The item's cleaned screenshot (JPEG) |
+| PATCH | `/items/{id}` | Change title, item name, product type, brand, price or shop link (only fields sent) |
 | DELETE | `/items/{id}` | Delete an item |
 | GET | `/items/export` | Excel export (not built yet: returns 501) |
 | POST | `/identify` | Upload a screenshot (`image`) and `country` (MY/SG): returns what the product is, plus Shopee/Lazada/IKEA search links |

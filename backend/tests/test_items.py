@@ -13,7 +13,7 @@ def test_create_item_saves_link_and_optional_title(client):
     assert item["id"] > 0
     assert item["url"] == TIKTOK
     assert item["title"] == "Oak sideboard"
-    assert item["category"] is None
+    assert item["product_type"] is None
     assert item["price"] is None
 
 
@@ -32,12 +32,12 @@ def test_list_items_newest_first(client):
     assert ids == [second["id"], first["id"]]
 
 
-def test_list_items_filters_by_category(client):
+def test_list_items_filters_by_product_type(client):
     sofa = add(client)
     add(client)
-    client.patch(f"/items/{sofa['id']}", json={"category": "furniture"})
+    client.patch(f"/items/{sofa['id']}", json={"product_type": "seating"})
 
-    items = client.get("/items", params={"category": "furniture"}).json()
+    items = client.get("/items", params={"product_type": "seating"}).json()
 
     assert [i["id"] for i in items] == [sofa["id"]]
 
@@ -58,11 +58,22 @@ def test_patch_changes_only_sent_fields(client):
     assert updated["title"] == "Lamp"
 
 
-def test_patch_rejects_negative_price_and_unknown_category(client):
+def test_patch_rejects_bad_price_type_and_shop_link(client):
+    item = add(client)
+    url = f"/items/{item['id']}"
+
+    assert client.patch(url, json={"price": "-1"}).status_code == 422
+    assert client.patch(url, json={"product_type": "spaceship"}).status_code == 422
+    assert client.patch(url, json={"shop_url": "http://shop.example/x"}).status_code == 422
+    assert client.patch(url, json={"shop_url": "javascript:alert(1)"}).status_code == 422
+
+
+def test_patch_saves_shop_link(client):
     item = add(client)
 
-    assert client.patch(f"/items/{item['id']}", json={"price": "-1"}).status_code == 422
-    assert client.patch(f"/items/{item['id']}", json={"category": "garden"}).status_code == 422
+    updated = client.patch(f"/items/{item['id']}", json={"shop_url": "https://shopee.sg/i.1.2"}).json()
+
+    assert updated["shop_url"] == "https://shopee.sg/i.1.2"
 
 
 def test_delete_item(client):

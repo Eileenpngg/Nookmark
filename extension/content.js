@@ -139,10 +139,22 @@
     panel.replaceChildren(el("p", { className: "muted" }, "Identifying…"));
     const reply = await chrome.runtime.sendMessage({ type: "identify", imageDataUrl, country });
     if (!reply?.ok) return showError(reply?.error || "Something went wrong");
-    showResult(reply.result);
+    showResult(reply.result, imageDataUrl, country);
   }
 
-  function showResult({ identification: item, search_links: links }) {
+  async function saveItem(button, imageDataUrl, country, identification) {
+    button.disabled = true;
+    button.textContent = "Saving…";
+    const reply = await chrome.runtime.sendMessage({ type: "save", imageDataUrl, country, identification });
+    if (!reply?.ok) {
+      button.disabled = false;
+      button.textContent = "Save";
+      return showError(reply?.error || "Couldn't save");
+    }
+    button.textContent = "Saved ✓";
+  }
+
+  function showResult({ identification: item, search_links: links }, imageDataUrl, country) {
     const details = [item.colour, item.material, item.style].filter(Boolean).join(" · ");
     panel.replaceChildren(
       el("div", { className: "name" }, item.item_name),
@@ -153,6 +165,10 @@
       el("div", { className: "row" }, ...links.filter(isSafeLink).map((l) =>
         el("a", { href: l.url, target: "_blank", rel: "noopener noreferrer" }, l.shop))),
       el("div", { className: "row" },
+        el("button", {
+          className: "primary",
+          onclick: (e) => saveItem(e.currentTarget, imageDataUrl, country, item),
+        }, "Save"),
         el("button", { onclick: reselect }, "Select another"),
         el("button", { onclick: close }, "Done"),
       ),
