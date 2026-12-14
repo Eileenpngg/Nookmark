@@ -1,27 +1,56 @@
 import { useEffect, useState } from 'react'
-import { getHealth, type Health } from './api'
+import { listItems, PRODUCT_TYPES, type Item, type ProductType } from './api'
+import { ItemCard } from './ItemCard'
 
 function App() {
-  const [health, setHealth] = useState<Health | null>(null)
+  const [items, setItems] = useState<Item[] | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [filter, setFilter] = useState<ProductType | ''>('')
 
   useEffect(() => {
-    getHealth()
-      .then(setHealth)
-      .catch((err: Error) => setError(err.message))
-  }, [])
+    let current = true
+    listItems(filter || undefined)
+      .then((list) => {
+        if (!current) return // the filter changed while loading
+        setItems(list)
+        setError(null)
+      })
+      .catch((err: Error) => {
+        if (current) setError(err.message)
+      })
+    return () => { current = false }
+  }, [filter])
+
+  const replace = (updated: Item) =>
+    setItems((list) => list?.map((i) => (i.id === updated.id ? updated : i)) ?? null)
+  const remove = (id: number) => setItems((list) => list?.filter((i) => i.id !== id) ?? null)
 
   return (
     <main>
-      <h1>Nookmark</h1>
-      <p>Save dream-home reels, sort them, export to Excel.</p>
-      {error && <p role="alert">API unreachable: {error}</p>}
-      {!error && !health && <p>Checking API…</p>}
-      {health && (
-        <p>
-          API: {health.status} · Database: {health.database}
+      <header>
+        <h1>Nookmark</h1>
+        <div className="filter">
+          <label htmlFor="type-filter">Type</label>
+          <select id="type-filter" value={filter}
+            onChange={(e) => setFilter(e.target.value as ProductType | '')}>
+            <option value="">All</option>
+            {PRODUCT_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+          </select>
+        </div>
+      </header>
+
+      {error && <p role="alert" className="error">Couldn't load items: {error}</p>}
+      {!error && items === null && <p>Loading…</p>}
+      {items?.length === 0 && (
+        <p className="empty">
+          {filter ? `No ${filter} items.` : 'No items yet. Use the Chrome extension to save one from a reel.'}
         </p>
       )}
+      <section className="grid">
+        {items?.map((item) => (
+          <ItemCard key={item.id} item={item} onChanged={replace} onDeleted={remove} />
+        ))}
+      </section>
     </main>
   )
 }
