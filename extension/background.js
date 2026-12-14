@@ -30,6 +30,21 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  if (message.type === "listItems") {
+    request("GET", "/items").then(sendResponse);
+    return true;
+  }
+
+  if (message.type === "attach") {
+    const id = Number(message.itemId);
+    if (!Number.isInteger(id) || id <= 0) {
+      sendResponse({ ok: false, error: "Pick an item" });
+      return false;
+    }
+    request("PATCH", `/items/${id}`, message.changes).then(sendResponse);
+    return true;
+  }
+
   if (message.type === "save") {
     // The page address comes from Chrome (sender.tab), not from the page itself.
     save(message.imageDataUrl, message.country, message.identification, sender.tab.url).then(sendResponse);
@@ -54,14 +69,26 @@ async function identify(imageDataUrl, country) {
   return post("/identify", form);
 }
 
-// POST a form to the backend. Always resolves to { ok, result } or { ok: false, error }.
-async function post(path, form) {
-  try {
-    const response = await fetch(`${API_URL}${path}`, { method: "POST", body: form });
-    const body = await response.json().catch(() => ({}));
-    if (response.ok) return { ok: true, result: body };
+// POST a form to the backend.
+function post(path, form) {
+  return request("POST", path, form);
+}
 
-    const detail = typeof body.detail === "string" ? body.detail : `Error ${response.status}`;
+// Call the backend. A plain object body is sent as JSON, FormData as a form.
+// Always resolves to { ok, result } or { ok: false, error }.
+async function request(method, path, body) {
+  const options = { method };
+  if (body instanceof FormData) options.body = body;
+  else if (body !== undefined) {
+    options.body = JSON.stringify(body);
+    options.headers = { "Content-Type": "application/json" };
+  }
+  try {
+    const response = await fetch(`${API_URL}${path}`, options);
+    const data = await response.json().catch(() => ({}));
+    if (response.ok) return { ok: true, result: data };
+
+    const detail = typeof data.detail === "string" ? data.detail : `Error ${response.status}`;
     return { ok: false, error: detail };
   } catch {
     return { ok: false, error: "Can't reach Nookmark. Is the backend running?" };

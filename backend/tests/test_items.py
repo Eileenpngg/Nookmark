@@ -68,12 +68,21 @@ def test_patch_rejects_bad_price_type_and_shop_link(client):
     assert client.patch(url, json={"shop_url": "javascript:alert(1)"}).status_code == 422
 
 
-def test_patch_saves_shop_link(client):
+def test_patch_attaches_shop_listing(client):
+    item = add(client)
+    listing = {"title": "FLÅDIS basket", "price": "14.90", "currency": "SGD",
+               "shop_url": "https://www.ikea.com/sg/en/p/fladis-basket-sedge-40322174/"}
+
+    updated = client.patch(f"/items/{item['id']}", json=listing).json()
+
+    assert {k: updated[k] for k in listing} == listing
+
+
+def test_patch_rejects_bad_currency(client):
     item = add(client)
 
-    updated = client.patch(f"/items/{item['id']}", json={"shop_url": "https://shopee.sg/i.1.2"}).json()
-
-    assert updated["shop_url"] == "https://shopee.sg/i.1.2"
+    for bad in ("sgd", "S$", "DOLLARS"):
+        assert client.patch(f"/items/{item['id']}", json={"currency": bad}).status_code == 422
 
 
 def test_delete_item(client):

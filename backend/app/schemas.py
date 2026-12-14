@@ -34,6 +34,8 @@ class ItemUpdate(BaseModel):
     product_type: ProductType | None = None
     brand: Annotated[str | None, Field(max_length=60)] = None
     price: Price | None = None
+    # ISO code like "SGD". Usually set by country, but a shop page may use another (e.g. USD).
+    currency: Annotated[str | None, Field(pattern=r"^[A-Z]{3}$")] = None
     shop_url: ShopUrl | None = None
 
 

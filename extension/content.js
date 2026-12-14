@@ -10,7 +10,8 @@
 
   const MIN_SIZE = 20; // px: ignore accidental clicks
   const host = document.createElement("div");
-  host.style.cssText = "position:fixed;inset:0;z-index:2147483647;";
+  // The host itself lets clicks through; only the drawing layer and panel catch them.
+  host.style.cssText = "position:fixed;inset:0;z-index:2147483647;pointer-events:none;";
   const root = host.attachShadow({ mode: "closed" }); // page scripts can't reach inside
   // Styles via a constructed stylesheet: a <style> tag can be blocked by strict pages (CSP).
   const sheet = new CSSStyleSheet();
@@ -21,6 +22,9 @@
       .hint, .panel { position: fixed; background: #fff; color: #222; border-radius: 10px;
         box-shadow: 0 6px 24px rgba(0,0,0,.3); }
       .hint { top: 16px; left: 50%; transform: translateX(-50%); padding: 8px 14px; }
+      .layer, .panel { pointer-events: auto; }
+      input { width: 100%; padding: 6px; border: 1px solid #ccc; border-radius: 6px; margin-top: 4px; }
+      label { display: block; margin-top: 8px; }
       .panel { right: 16px; bottom: 16px; width: 320px; padding: 14px; display: none; cursor: default;
         max-height: 80vh; overflow: auto; }
       .panel img { max-width: 100%; max-height: 200px; display: block; margin: 0 auto 10px; border-radius: 6px; }
@@ -45,8 +49,15 @@
   const panel = root.querySelector(".panel");
   document.documentElement.append(host);
 
-  // Pause videos so the frame you boxed is the frame that gets captured.
-  document.querySelectorAll("video").forEach((v) => v.pause());
+  function startSelect() {
+    layer.style.display = "";
+    hint.style.display = "";
+    box.style.display = "none";
+    panel.style.display = "none";
+    hint.textContent = "Drag a box around the item · Esc to cancel";
+    // Pause videos so the frame you boxed is the frame that gets captured.
+    document.querySelectorAll("video").forEach((v) => v.pause());
+  }
 
   let start = null;
   let rect = null;
@@ -194,9 +205,113 @@
   }
 
   function reselect() {
-    panel.style.display = "none";
-    box.style.display = "none";
-    hint.textContent = "Drag a box around the item · Esc to cancel";
+    startSelect();
+  }
+
+  // ---------- Attach mode: on a shop's product page ----------
+
+  // Read the product shown on this page. Order: standard product data (JSON-LD),
+  // then product meta tags, then microdata. Returns null if this isn't a product page.
+  function readProduct() {
+    let product = null;
+    for (const script of document.querySelectorAll('script[type="application/ld+json"]')) {
+      try {
+        product = findProduct(JSON.parse(script.textContent));
+      } catch {
+        continue;
+      }
+      if (product) break;
+    }
+    const meta = (key) =>
+      document.querySelector(`meta[property="${key}"], meta[name="${key}"]`)?.content?.trim();
+    const offer = [product?.offers].flat()[0] || {};
+    // One marked-up price = a product page. Several = a list of results (search or category page).
+    const microPrices = document.querySelectorAll('[itemprop="price"]');
+    const microPrice = microPrices.length === 1 ? microPrices[0] : null;
+    const title = product?.name || meta("og:title") || "";
+    const price = parsePrice(offer.price ?? offer.lowPrice ?? meta("product:price:amount")
+      ?? meta("og:price:amount") ?? microPrice?.getAttribute("content") ?? microPrice?.textContent);
+    const currency = (offer.priceCurrency || meta("product:price:currency") || meta("og:price:currency")
+      || document.querySelector('[itemprop="priceCurrency"]')?.getAttribute("content") || "").toUpperCase();
+    const isProduct = Boolean(product) || meta("og:type") === "product" || price !== null;
+    if (!isProduct || !title) return null;
+    const canonical = document.querySelector('link[rel="canonical"]')?.href;
+    const url = canonical?.startsWith("https://") ? canonical : location.href.split("#")[0];
+    return { title: String(title).slice(0, 300), price, currency, url };
+  }
+
+  function findProduct(node) {
+    if (Array.isArray(node)) return node.map(findProduct).find(Boolean) || null;
+    if (!node || typeof node !== "object") return null;
+    const types = [node["@type"]].flat();
+    if (types.includes("Product")) return node;
+    return findProduct(node["@graph"] || null);
+  }
+
+  // "S$1,299.00" → 1299, "14.9" → 14.9. Null if there's no usable number.
+  function parsePrice(value) {
+    if (value == null) return null;
+    const number = parseFloat(String(value).replace(/[^\d.]/g, ""));
+    return Number.isFinite(number) && number >= 0 ? number : null;
+  }
+
+  async function showAttach(product) {
+    layer.style.display = "none";
+    hint.style.display = "none";
+    panel.replaceChildren(el("p", { className: "muted" }, "Loading your items…"));
+    panel.style.display = "block";
+
+    const reply = await chrome.runtime.sendMessage({ type: "listItems" });
+    if (!reply?.ok) return showError(reply?.error || "Couldn't load your items");
+    // Newest first; items still missing a shop link come first.
+    const items = reply.result.filter((i) => i.item_name).sort((a, b) => !!a.shop_url - !!b.shop_url).slice(0, 20);
+    if (!items.length) {
+      panel.replaceChildren(
+        el("p", {}, "No saved items yet. Box an item in a reel first, then come back to attach a shop."),
+        el("div", { className: "row" }, el("button", { onclick: startSelect }, "Select an item on screen"),
+          el("button", { onclick: close }, "Cancel")),
+      );
+      return;
+    }
+
+    const select = el("select", {}, ...items.map((i) =>
+      el("option", { value: String(i.id) }, `${i.item_name}${i.shop_url ? " (has a shop)" : ""}`)));
+    const price = el("input", { type: "number", min: "0", step: "0.01", value: product.price ?? "", placeholder: "Type the price" });
+    const currency = el("input", { value: product.currency || items[0].currency || "", maxLength: 3, placeholder: "SGD" });
+    panel.replaceChildren(
+      el("div", { className: "name" }, product.title),
+      el("label", {}, "Attach to", select),
+      el("label", {}, product.price == null ? "Price (not found on page: type it)" : "Price (from this page)", price),
+      el("label", {}, "Currency", currency),
+      el("div", { className: "row" },
+        el("button", { className: "primary", onclick: (e) => attach(e.currentTarget, select.value, product, price.value, currency.value) }, "Attach"),
+        el("button", { onclick: startSelect }, "Select on screen instead"),
+        el("button", { onclick: close }, "Cancel"),
+      ),
+    );
+  }
+
+  async function attach(button, itemId, product, priceText, currencyText) {
+    const price = parsePrice(priceText);
+    const currency = currencyText.trim().toUpperCase();
+    if (price === null) return alertInPanel("Enter a price (numbers only).");
+    if (!/^[A-Z]{3}$/.test(currency)) return alertInPanel("Currency must be 3 letters, like SGD or MYR.");
+    button.disabled = true;
+    const changes = { title: product.title, price: price.toFixed(2), currency, shop_url: product.url };
+    const reply = await chrome.runtime.sendMessage({ type: "attach", itemId: Number(itemId), changes });
+    if (!reply?.ok) {
+      button.disabled = false;
+      return alertInPanel(reply?.error || "Couldn't attach");
+    }
+    panel.replaceChildren(
+      el("p", {}, `Attached ✓ ${currency} ${price.toFixed(2)}`),
+      el("div", { className: "row" }, el("button", { onclick: close }, "Done")),
+    );
+  }
+
+  function alertInPanel(message) {
+    panel.querySelector(".error")?.remove();
+    panel.append(el("p", { className: "error" }, message));
   }
 
   function onKey(e) {
@@ -210,6 +325,11 @@
     delete window.__nookmark;
   }
   window.__nookmark = { close };
+
+  // On a shop's product page, offer to attach it; anywhere else, start box-selecting.
+  const productOnPage = readProduct();
+  if (productOnPage) showAttach(productOnPage);
+  else startSelect();
 
   // Small DOM helper. Text always goes in as text, never as HTML.
   function el(tag, props = {}, ...children) {
