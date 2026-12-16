@@ -1,0 +1,18 @@
+{
+  "label": "baseline-strict",
+  "date": "2026-12-16T13:24:58",
+  "model": "qwen/qwen3.8-27b",
+  "settings_hash": "8458157f5b4e",
+  "cases": 20,
+  "skipped_unlabelled": 0,
+  "answered": 20,
+  "errors": 0,
+  "type_accuracy_pct": 95.0,
+  "phrase1_hit_pct": 90.0,
+  "any_phrase_hit_pct": 100.0,
+  "brand_scored": 20,
+  "brand_correct": 19,
+  "brand_missed": 0,
+  "brand_wrong": 1,
+  "brand_invented": 0
+}
