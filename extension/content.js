@@ -230,14 +230,40 @@
     const microPrice = microPrices.length === 1 ? microPrices[0] : null;
     const title = product?.name || meta("og:title") || "";
     const price = parsePrice(offer.price ?? offer.lowPrice ?? meta("product:price:amount")
-      ?? meta("og:price:amount") ?? microPrice?.getAttribute("content") ?? microPrice?.textContent);
+      ?? meta("og:price:amount") ?? microPrice?.getAttribute("content") ?? microPrice?.textContent)
+      ?? shopPagePrice();
     const currency = (offer.priceCurrency || meta("product:price:currency") || meta("og:price:currency")
-      || document.querySelector('[itemprop="priceCurrency"]')?.getAttribute("content") || "").toUpperCase();
+      || document.querySelector('[itemprop="priceCurrency"]')?.getAttribute("content")
+      || siteCurrency() || "").toUpperCase();
     const isProduct = Boolean(product) || meta("og:type") === "product" || price !== null;
     if (!isProduct || !title) return null;
     const canonical = document.querySelector('link[rel="canonical"]')?.href;
     const url = canonical?.startsWith("https://") ? canonical : location.href.split("#")[0];
     return { title: String(title).slice(0, 300), price, currency, url };
+  }
+
+  // Shops that show the price only on the page, not in product data. Checked on real pages:
+  // Lazada SG (Dec 2026). Only the main product's sale price, never the original price
+  // or the "you may also like" prices further down.
+  const SHOP_PRICE_ELEMENTS = [
+    { host: /(^|\.)lazada\.(sg|com\.my)$/, selector: ".pdp-v2-product-price-content-salePrice-amount" },
+  ];
+
+  function shopPagePrice() {
+    const shop = SHOP_PRICE_ELEMENTS.find((s) => s.host.test(location.hostname));
+    if (!shop) return null;
+    const prices = new Set([...document.querySelectorAll(shop.selector)]
+      .map((e) => parsePrice(e.textContent)).filter((p) => p !== null));
+    // The price can appear twice (e.g. a sticky header). Different values: don't guess.
+    return prices.size === 1 ? [...prices][0] : null;
+  }
+
+  // When the page doesn't say, the shop's country site does.
+  function siteCurrency() {
+    const host = location.hostname;
+    if (/(^|\.)(lazada|shopee)\.sg$/.test(host)) return "SGD";
+    if (/(^|\.)(lazada|shopee)\.com\.my$/.test(host)) return "MYR";
+    return null;
   }
 
   function findProduct(node) {
