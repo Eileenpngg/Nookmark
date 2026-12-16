@@ -92,6 +92,3 @@ def test_delete_item(client):
     assert client.get(f"/items/{item['id']}").status_code == 404
     assert client.delete(f"/items/{item['id']}").status_code == 404
 
-
-def test_export_is_not_built_yet(client):
-    assert client.get("/items/export").status_code == 501

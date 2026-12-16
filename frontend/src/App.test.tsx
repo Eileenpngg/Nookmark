@@ -73,6 +73,13 @@ describe('item list', () => {
     expect(calls.at(-1)?.path).toBe('/items?product_type=storage')
   })
 
+  it('links to the Excel export', async () => {
+    render(<App />)
+    const link = screen.getByRole('link', { name: 'Export to Excel' })
+    expect(link.getAttribute('href')).toBe('http://localhost:8100/items/export')
+    await screen.findByRole('article', { name: 'Rattan Floor Lamp' }) // let loading finish
+  })
+
   it('says so when there are no items', async () => {
     items = []
     render(<App />)

@@ -75,3 +75,6 @@ export const updateItem = (id: number, changes: ItemChanges) =>
 export const deleteItem = (id: number) => call<void>(`/items/${id}`, { method: 'DELETE' })
 
 export const imageUrl = (id: number) => `${API_URL}/items/${id}/image`
+
+// The API sends the file as a download (Content-Disposition: attachment).
+export const exportUrl = `${API_URL}/items/export`

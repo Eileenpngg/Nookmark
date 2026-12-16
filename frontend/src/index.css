@@ -128,7 +128,20 @@ button {
   font-size: 0.875rem;
 }
 
-button {
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+a.button {
+  color: inherit;
+  text-decoration: none;
+  font-size: 0.875rem;
+}
+
+button,
+a.button {
   padding: 0.3rem 0.8rem;
   border-radius: 6px;
   border: 1px solid var(--line);

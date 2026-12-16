@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { listItems, PRODUCT_TYPES, type Item, type ProductType } from './api'
+import { exportUrl, listItems, PRODUCT_TYPES, type Item, type ProductType } from './api'
 import { ItemCard } from './ItemCard'
 
 function App() {
@@ -29,13 +29,17 @@ function App() {
     <main>
       <header>
         <h1>Nookmark</h1>
-        <div className="filter">
-          <label htmlFor="type-filter">Type</label>
-          <select id="type-filter" value={filter}
-            onChange={(e) => setFilter(e.target.value as ProductType | '')}>
-            <option value="">All</option>
-            {PRODUCT_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
-          </select>
+        <div className="toolbar">
+          <div className="filter">
+            <label htmlFor="type-filter">Type</label>
+            <select id="type-filter" value={filter}
+              onChange={(e) => setFilter(e.target.value as ProductType | '')}>
+              <option value="">All</option>
+              {PRODUCT_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+            </select>
+          </div>
+          {/* Always exports every item, whatever the filter shows. */}
+          <a className="button" href={exportUrl}>Export to Excel</a>
         </div>
       </header>
 

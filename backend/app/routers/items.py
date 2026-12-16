@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
@@ -7,6 +8,7 @@ from sqlalchemy.orm import Session, undefer
 
 from app.db import get_db
 from app.enums import CURRENCY, Country, ProductType
+from app.export import build_workbook
 from app.fetch import fetch_details
 from app.images import MAX_UPLOAD_BYTES, InvalidImage, prepare_image
 from app.links import InvalidLink, parse_link
@@ -104,10 +106,19 @@ def list_items(db: DB, product_type: ProductType | None = None) -> list[ItemRead
     return [ItemRead.model_validate(i) for i in db.scalars(query)]
 
 
-@router.get("/export", status_code=status.HTTP_501_NOT_IMPLEMENTED)
-def export_items() -> None:
-    """Excel export, grouped by category with totals. Not built yet."""
-    raise HTTPException(status.HTTP_501_NOT_IMPLEMENTED, "Excel export not built yet")
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+@router.get("/export", response_class=Response,
+            responses={200: {"content": {XLSX: {}}, "description": "Excel file"}})
+def export_items(db: DB) -> Response:
+    """All items as an Excel file, grouped by product type, with totals per currency."""
+    items = db.scalars(select(Item).order_by(Item.id))
+    filename = f"nookmark-{date.today().isoformat()}.xlsx"
+    return Response(build_workbook(items), media_type=XLSX, headers={
+        "Content-Disposition": f'attachment; filename="{filename}"',
+        "X-Content-Type-Options": "nosniff",
+    })
 
 
 @router.get("/{item_id}")

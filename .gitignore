@@ -16,3 +16,7 @@ data/
 
 # OS
 .DS_Store
+
+# Accuracy test set: screenshots of other people's videos stay local
+backend/accuracy/images/
+backend/accuracy/cache/
