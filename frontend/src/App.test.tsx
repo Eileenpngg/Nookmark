@@ -2,13 +2,14 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
-import type { Item } from './api'
-import { basket, lamp } from './testData'
+import type { Board, Item } from './api'
+import { basket, dreamHome, kitchen, lamp } from './testData'
 
 // A fake backend: answers the calls the web app makes, and records them.
 // `signedIn` stands for the session cookie the real API would set.
 const PASSWORD = 'correct horse battery'
 let items: Item[]
+let boards: Board[]
 let signedIn: boolean
 let calls: { method: string; path: string; body?: unknown; credentials?: string }[]
 
@@ -20,7 +21,9 @@ function json(data: unknown, status = 200) {
 
 beforeEach(() => {
   items = [lamp, basket]
+  boards = [dreamHome, kitchen]
   signedIn = true
+  window.location.hash = '#/boards/1' // most tests are about one board's items
   calls = []
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const { pathname, searchParams } = new URL(url)
@@ -46,9 +49,20 @@ beforeEach(() => {
     }
 
     const id = Number(pathname.split('/')[2])
+    if (pathname === '/boards' && method === 'GET') return json(boards)
+    if (pathname === '/boards' && method === 'POST') {
+      const board = { ...kitchen, id: 9, name: body.name, description: body.description, item_count: 0, cover_item_ids: [] }
+      boards = [board, ...boards]
+      return json(board, 201)
+    }
+    if (pathname.startsWith('/boards/')) return json(boards.find((b) => b.id === id))
     if (method === 'GET') {
       const type = searchParams.get('product_type')
-      return json(type ? items.filter((i) => i.product_type === type) : items)
+      const board = searchParams.get('board_id')
+      return json(items.filter((i) =>
+        (!type || i.product_type === type)
+        && (!board || i.board_id === Number(board))
+        && (!searchParams.has('unsorted') || i.board_id === null)))
     }
     if (method === 'PATCH') {
       if (body.currency === 'XXX') {
@@ -62,6 +76,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  window.location.hash = ''
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -181,21 +196,21 @@ describe('item list', () => {
     await userEvent.selectOptions(screen.getByLabelText('Type'), 'storage')
     await screen.findByText('Seagrass Basket')
     expect(screen.queryByText('Rattan Floor Lamp')).toBeNull()
-    expect(calls.at(-1)?.path).toBe('/items?product_type=storage')
+    expect(calls.at(-1)?.path).toBe('/items?product_type=storage&board_id=1')
   })
 
-  it('links to the Excel export and the screenshots (the cookie goes with them)', async () => {
+  it('links to the Excel export and the pictures (the cookie goes with them)', async () => {
     render(<App />)
     const basketCard = await screen.findByRole('article', { name: 'Seagrass Basket' })
     expect(screen.getByRole('link', { name: 'Export to Excel' }).getAttribute('href'))
       .toBe('http://localhost:8100/items/export')
-    expect(basketCard.querySelector('img')?.getAttribute('src')).toBe('http://localhost:8100/items/1/image')
+    expect(basketCard.querySelector('img')?.getAttribute('src')).toBe('http://localhost:8100/items/1/picture')
   })
 
   it('says so when there are no items', async () => {
     items = []
     render(<App />)
-    expect(await screen.findByText(/No items yet/)).toBeTruthy()
+    expect(await screen.findByText(/Nothing here yet/)).toBeTruthy()
   })
 })
 
@@ -254,5 +269,56 @@ describe('deleting', () => {
 
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
     expect(card('Seagrass Basket')).toBeTruthy()
+  })
+})
+
+describe('boards', () => {
+  beforeEach(() => { window.location.hash = '' })
+
+  it('shows your boards with cover, item count and last update', async () => {
+    render(<App />)
+    const card = await screen.findByRole('link', { name: 'My Dream Home' })
+    expect(within(card).getByText('Warm and calm')).toBeTruthy()
+    expect(within(card).getByText(/^2 items · Updated /)).toBeTruthy()
+    expect([...card.querySelectorAll('img')].map((i) => i.getAttribute('src'))).toEqual([
+      'http://localhost:8100/items/2/picture', 'http://localhost:8100/items/1/picture',
+    ])
+    expect(card.getAttribute('href')).toBe('#/boards/1')
+    expect(within(screen.getByRole('link', { name: 'Kitchen Renovation' })).getByText(/^0 items/)).toBeTruthy()
+  })
+
+  it("opens a board's items", async () => {
+    render(<App />)
+    await userEvent.click(await screen.findByRole('link', { name: 'My Dream Home' }))
+    expect(await screen.findByRole('heading', { name: 'My Dream Home' })).toBeTruthy()
+    expect(await screen.findByRole('article', { name: 'Rattan Floor Lamp' })).toBeTruthy()
+  })
+
+  it('creates a board', async () => {
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'New board' }))
+    await userEvent.type(screen.getByLabelText('Board name'), 'Bedroom Inspiration')
+    await userEvent.type(screen.getByLabelText('Description (optional)'), 'Soft linen')
+    await userEvent.click(screen.getByRole('button', { name: 'Create board' }))
+
+    expect(await screen.findByRole('link', { name: 'Bedroom Inspiration' })).toBeTruthy()
+    expect(calls.find((c) => c.method === 'POST' && c.path === '/boards')?.body)
+      .toEqual({ name: 'Bedroom Inspiration', description: 'Soft linen' })
+  })
+
+  it('needs a board name', async () => {
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'New board' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Create board' }))
+    expect(screen.getByRole('alert').textContent).toBe('Give the board a name')
+    expect(calls.some((c) => c.method === 'POST')).toBe(false)
+  })
+
+  it('shows items that are not on a board', async () => {
+    items = [lamp, { ...basket, board_id: null }]
+    render(<App />)
+    await userEvent.click(await screen.findByRole('link', { name: /Not on a board/ }))
+    expect(await screen.findByRole('article', { name: 'Seagrass Basket' })).toBeTruthy()
+    expect(screen.queryByRole('article', { name: 'Rattan Floor Lamp' })).toBeNull()
   })
 })

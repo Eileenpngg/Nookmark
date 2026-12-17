@@ -25,13 +25,25 @@ export type Item = {
   currency: string | null
   price: string | null // the API sends money as a string ("14.90") so no float rounding
   shop_url: string | null
-  has_image: boolean
+  has_image: boolean // our screenshot (private)
+  has_photo: boolean // the shop's product photo
+  board_id: number | null
   created_at: string
+}
+
+export type Board = {
+  id: number
+  name: string
+  description: string | null
+  item_count: number
+  cover_item_ids: number[] // up to 4, newest first
+  created_at: string
+  updated_at: string
 }
 
 // The fields the API lets you change (PATCH /items/{id}). null clears a field.
 export type ItemChanges = Partial<
-  Pick<Item, 'title' | 'item_name' | 'product_type' | 'brand' | 'price' | 'currency' | 'shop_url'>
+  Pick<Item, 'title' | 'item_name' | 'product_type' | 'brand' | 'price' | 'currency' | 'shop_url' | 'board_id'>
 >
 
 export class ApiError extends Error {}
@@ -80,10 +92,27 @@ async function errorMessage(response: Response): Promise<string> {
   return `API returned ${response.status}`
 }
 
-export function listItems(productType?: ProductType): Promise<Item[]> {
-  const query = productType ? `?${new URLSearchParams({ product_type: productType })}` : ''
-  return call<Item[]>(`/items${query}`)
+export type ItemFilter = { productType?: ProductType; boardId?: number; unsorted?: boolean }
+
+export function listItems({ productType, boardId, unsorted }: ItemFilter = {}): Promise<Item[]> {
+  const params = new URLSearchParams()
+  if (productType) params.set('product_type', productType)
+  if (boardId !== undefined) params.set('board_id', String(boardId))
+  if (unsorted) params.set('unsorted', 'true')
+  return call<Item[]>(`/items${params.size ? `?${params}` : ''}`)
 }
+
+export const listBoards = () => call<Board[]>('/boards')
+export const getBoard = (id: number) => call<Board>(`/boards/${id}`)
+export const createBoard = (name: string, description: string) =>
+  postJson<Board>('/boards', { name, description: description || null })
+export const updateBoard = (id: number, changes: { name?: string; description?: string }) =>
+  call<Board>(`/boards/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(changes),
+  })
+export const deleteBoard = (id: number) => call<void>(`/boards/${id}`, { method: 'DELETE' })
 
 export const updateItem = (id: number, changes: ItemChanges) =>
   call<Item>(`/items/${id}`, {
@@ -95,7 +124,8 @@ export const updateItem = (id: number, changes: ItemChanges) =>
 export const deleteItem = (id: number) => call<void>(`/items/${id}`, { method: 'DELETE' })
 
 // Plain links: the browser sends the session cookie with them.
-export const imageUrl = (id: number) => `${API_URL}/items/${id}/image`
+// The picture is the shop's photo if the item has one, otherwise the screenshot.
+export const pictureUrl = (id: number) => `${API_URL}/items/${id}/picture`
 
 // The API sends the file as a download (Content-Disposition: attachment).
 export const exportUrl = `${API_URL}/items/export`

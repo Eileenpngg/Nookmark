@@ -27,11 +27,215 @@ main {
   padding: 2rem 1.5rem;
 }
 
-header {
+/* --- Top bar (all pages after log-in) ------------------------------------------------- */
+
+.topbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 1rem;
+  padding: 0.9rem 1.5rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--card);
+}
+
+.wordmark {
+  font-weight: 800;
+  font-size: 1.35rem;
+  color: #c9673a;
+  text-decoration: none;
+}
+
+.topbar nav {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  font-size: 0.9rem;
+}
+
+.topbar nav a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.topbar nav a:hover {
+  text-decoration: underline;
+}
+
+.page-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
   margin-bottom: 1.5rem;
+}
+
+.page-head p {
+  margin: 0.25rem 0 0;
+}
+
+.page-head button.primary {
+  padding: 0.6rem 1.2rem;
+  font-size: 0.95rem;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.back {
+  display: inline-block;
+  margin-bottom: 1rem;
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 0.9rem;
+}
+
+/* --- Boards: a mood-board mosaic of rounded tiles ------------------------------------ */
+
+.board-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  grid-auto-rows: 300px;
+  grid-auto-flow: dense;
+  gap: 1rem;
+}
+
+.board-card {
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+  border-radius: 18px;
+  overflow: hidden;
+  color: inherit;
+  text-decoration: none;
+  box-shadow: 0 6px 18px -10px rgb(74 42 20 / 0.35);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.board-card:hover,
+.board-card:focus-visible {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 26px -12px rgb(74 42 20 / 0.45);
+}
+
+.board-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+@media (min-width: 760px) {
+  .board-card.featured {
+    grid-column: span 2;
+    grid-row: span 2;
+  }
+}
+
+/* Cover: up to 4 product pictures as a small collage. */
+.cover {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  gap: 3px;
+  background: var(--soft) url('/favicon.png') center / 64px no-repeat;
+}
+
+.cover img {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: cover;
+  display: block;
+  background: var(--card);
+}
+
+.cover-2 {
+  grid-template-columns: 1fr 1fr;
+}
+
+.cover-3,
+.cover-4 {
+  grid-template-columns: 2fr 1fr;
+  grid-template-rows: repeat(2, 1fr);
+}
+
+.cover-3 img:first-child {
+  grid-row: span 2;
+}
+
+.cover-4 {
+  grid-template-columns: 2fr 1fr 1fr;
+}
+
+.cover-4 img:first-child {
+  grid-row: span 2;
+}
+
+.cover-4 img:nth-child(4) {
+  grid-column: 2 / span 2;
+}
+
+.board-info {
+  padding: 0.85rem 1.1rem 1rem;
+}
+
+.board-info h2 {
+  margin: 0;
+  font-size: 1.05rem;
+  color: var(--heading);
+}
+
+.board-info p {
+  margin: 0.15rem 0 0;
+  font-size: 0.85rem;
+}
+
+.board-info .description {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.board-card.featured .board-info h2 {
+  font-size: 1.35rem;
+}
+
+.board-card.unsorted {
+  justify-content: flex-end;
+  border: 2px dashed var(--line);
+  background: transparent;
+  box-shadow: none;
+}
+
+.new-board {
+  display: grid;
+  gap: 0.4rem;
+  max-width: 28rem;
+  padding: 1.25rem;
+  margin-bottom: 1.5rem;
+  background: var(--card);
+  border-radius: 14px;
+  border: 1px solid var(--line);
+}
+
+.new-board label {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.new-board input {
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  color: inherit;
+  margin-bottom: 0.4rem;
+}
+
+.new-board button.primary {
+  padding: 0.5rem 1rem;
+  font-size: 0.9rem;
 }
 
 h1 {
@@ -136,11 +340,6 @@ button {
   font-size: 0.875rem;
 }
 
-.toolbar {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-}
 
 button.danger,
 .error {

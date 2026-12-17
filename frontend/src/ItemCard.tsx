@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { deleteItem, imageUrl, PRODUCT_TYPES, updateItem, type Item } from './api'
+import { deleteItem, pictureUrl, PRODUCT_TYPES, updateItem, type Item } from './api'
 import { formChanges, isHttpsUrl, toForm, type FormValues } from './itemForm'
 
 type Props = {
@@ -111,7 +111,7 @@ export function ItemCard({ item, onChanged, onDeleted }: Props) {
 }
 
 function Picture({ item }: { item: Item }) {
-  if (item.has_image) return <img src={imageUrl(item.id)} alt="" loading="lazy" />
+  if (item.has_photo || item.has_image) return <img src={pictureUrl(item.id)} alt="" loading="lazy" />
   if (isHttpsUrl(item.thumbnail_url)) {
     return <img src={item.thumbnail_url} alt="" loading="lazy" referrerPolicy="no-referrer" />
   }
