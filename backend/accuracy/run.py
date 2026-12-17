@@ -20,18 +20,12 @@ from pathlib import Path
 
 from app.config import settings
 from app.images import InvalidImage, prepare_image
-from app.vision import Identification, RateLimited, VisionError, _request_body, identify
+from app.vision import Identification, RateLimited, VisionError, identify, settings_hash
 
 from accuracy.score import Case, load_cases, score, summarise
 
 HERE = Path(__file__).parent
 MAX_WAITS = 5  # rate-limit waits per image before giving up on it
-
-
-def settings_hash() -> str:
-    """Changes whenever anything sent to the model changes, except the image itself."""
-    body = json.dumps(_request_body(b""), sort_keys=True)
-    return hashlib.sha256(body.encode()).hexdigest()[:12]
 
 
 def ask(jpeg: bytes, cache_dir: Path, identify_fn: Callable[[bytes], Identification],

@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, LargeBinary, Numeric, String
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, LargeBinary, Numeric, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -59,4 +59,24 @@ class Item(Base):
     image: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
     has_image: Mapped[bool] = mapped_column(Boolean, default=False)
 
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class IdentifyCall(Base):
+    """One paid vision model call, used to enforce the limits in app.usage."""
+
+    __tablename__ = "identify_calls"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+
+
+class IdentifyCache(Base):
+    """A model answer, keyed by screenshot hash + model settings, so a repeat costs nothing."""
+
+    __tablename__ = "identify_cache"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    result: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

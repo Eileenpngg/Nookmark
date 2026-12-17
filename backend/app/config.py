@@ -12,6 +12,10 @@ class Settings(BaseSettings):
     # SecretStr: never shown in logs, errors or repr.
     groq_api_key: SecretStr = SecretStr("")
     groq_model: str = "qwen/qwen3.8-27b"
+    # Vision model calls (cached answers don't count). "Per day" means the last 24 hours.
+    identify_per_minute: int = 5
+    identify_per_day: int = 50
+    identify_all_users_per_day: int = 300
     # Comma-separated list of frontend origins allowed to call the API.
     cors_origins: str = "http://localhost:5180"
 

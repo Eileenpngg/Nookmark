@@ -5,6 +5,7 @@ Text inside the screenshot is treated as content to describe, never as instructi
 """
 
 import base64
+import hashlib
 import json
 import re
 from typing import Annotated
@@ -112,6 +113,12 @@ def _request_body(jpeg: bytes) -> dict:
         "temperature": 0.2,
         "max_completion_tokens": 400,
     }
+
+
+def settings_hash() -> str:
+    """Changes whenever anything sent to the model changes, except the image itself."""
+    body = json.dumps(_request_body(b""), sort_keys=True)
+    return hashlib.sha256(body.encode()).hexdigest()[:12]
 
 
 def identify(jpeg: bytes, client: httpx2.Client | None = None) -> Identification:

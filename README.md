@@ -89,6 +89,22 @@ Baseline, 16 Dec 2026, `qwen/qwen3.8-27b` on Groq, 20 hand-labelled screenshots 
 
 The one brand miss: the model read the product line printed on a hair dryer ("nanocare") as the brand, instead of "Panasonic" printed smaller on the handle. These labels only check the basic words (e.g. "sofa"), so the phrase score is close to its ceiling; a stricter label set with visible colour and material is next.
 
+## Security
+
+What's in place, and how each part is tested. Attacks tried by hand, and what they found, go here too.
+
+| Risk | Defence | Tests |
+|---|---|---|
+| Someone else reads, edits or deletes your items | Every route except `/health` needs a token. Queries only ever return the caller's items; another user's item id gives 404, the same as a missing one. | `test_auth.py` |
+| A stolen copy of the database is used to sign in | Only a SHA-256 hash of each token is stored. Tokens are 256-bit random, so a fast hash is enough (bcrypt is for short human passwords). | `test_auth.py` |
+| A big vision bill (a script, a leaked token, many users) | Per user: 5 model calls a minute and 50 per 24 hours. Everyone together: 300 per 24 hours. The same screenshot is answered from a cache. A call is recorded before the limits are checked, so two requests at once can't both slip past the limit. Failed model calls don't count. | `test_limits.py` |
+| Image bombs and huge uploads | 5 MB cap, read at most 1 byte past it. Pixel count checked from the header before decoding. Only PNG, JPEG and WebP by content. Re-encoded to JPEG, which drops hidden data and GPS metadata. | `test_images.py` |
+| Formulas in the Excel export | Text is always written as text, so `=HYPERLINK(...)` in an item name can't run. | `test_export.py` |
+| Links to scripts (`javascript:`) | The web app only renders `https://` links; the API validates shop links. | `App.test.tsx` |
+| Pages reached through the reel-link reader | TikTok/Instagram allow-list, no redirects followed, size and time limits. | `test_links.py`, `test_fetch.py` |
+
+Limits are set in `.env` (`IDENTIFY_PER_MINUTE`, `IDENTIFY_PER_DAY`, `IDENTIFY_ALL_USERS_PER_DAY`).
+
 ## Configuration
 
 Copy `.env.example` to `.env` for local settings. `.env` is git-ignored; never commit secrets.
@@ -108,4 +124,4 @@ All routes except `/health` need `Authorization: Bearer <token>`; without a vali
 | PATCH | `/items/{id}` | Change title, item name, product type, brand, price or shop link (only fields sent) |
 | DELETE | `/items/{id}` | Delete an item |
 | GET | `/items/export` | Excel download: sheet "Items" grouped by product type with a subtotal per currency, sheet "Totals" per type and per currency. Currencies are never added together. Text is always stored as text, so a name like `=HYPERLINK(...)` can't become a formula. |
-| POST | `/identify` | Upload a screenshot (`image`) and `country` (MY/SG): returns what the product is, plus Shopee/Lazada/IKEA search links |
+| POST | `/identify` | Upload a screenshot (`image`) and `country` (MY/SG): returns what the product is, plus Shopee/Lazada/IKEA search links. Limited per user (429 with `Retry-After`); the same screenshot again is answered from the cache, free. |
