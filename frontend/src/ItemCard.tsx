@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { deleteItem, imageUrl, PRODUCT_TYPES, updateItem, type Item } from './api'
 import { formChanges, isHttpsUrl, toForm, type FormValues } from './itemForm'
 
@@ -111,30 +111,10 @@ export function ItemCard({ item, onChanged, onDeleted }: Props) {
 }
 
 function Picture({ item }: { item: Item }) {
-  if (item.has_image) return <Screenshot id={item.id} />
+  if (item.has_image) return <img src={imageUrl(item.id)} alt="" loading="lazy" />
   if (isHttpsUrl(item.thumbnail_url)) {
     return <img src={item.thumbnail_url} alt="" loading="lazy" referrerPolicy="no-referrer" />
   }
   return <div className="no-image" aria-hidden="true" />
 }
 
-// Our own screenshot: fetched with the token, shown from a local copy, freed when the card goes.
-function Screenshot({ id }: { id: number }) {
-  const [src, setSrc] = useState<string | null>(null)
-  useEffect(() => {
-    let url: string | null = null
-    let current = true
-    imageUrl(id)
-      .then((u) => {
-        url = u
-        if (current) setSrc(u)
-        else URL.revokeObjectURL(u)
-      })
-      .catch(() => {}) // no picture is fine; the card still works
-    return () => {
-      current = false
-      if (url) URL.revokeObjectURL(url)
-    }
-  }, [id])
-  return src ? <img src={src} alt="" /> : <div className="no-image" aria-hidden="true" />
-}

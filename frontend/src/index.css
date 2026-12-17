@@ -1,12 +1,19 @@
 :root {
-  font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
+  font-family: 'Nunito Variable', system-ui, 'Segoe UI', Roboto, sans-serif;
   line-height: 1.5;
   color-scheme: light dark;
-  --line: light-dark(#e2e0dc, #3a3836);
-  --muted: light-dark(#6b6762, #a29d97);
-  --card: light-dark(#fff, #222120);
-  --bg: light-dark(#f6f5f3, #181716);
+  /* Warm palette from the log-in design. */
+  --text: light-dark(#2e2620, #ece6df);
+  --heading: light-dark(#4a2a14, #f0dcc8);
+  --line: light-dark(#e8e0d6, #3a3532);
+  --muted: light-dark(#7a6e63, #a99e93);
+  --card: light-dark(#fff, #23201e);
+  --bg: light-dark(#f8f0e7, #181614);
+  --accent: #d8a878;
+  --accent-text: #3b2412;
+  --soft: light-dark(#e6dccf, #3a332d);
   --danger: light-dark(#b3261e, #f2b8b5);
+  color: var(--text);
 }
 
 body {
@@ -29,6 +36,7 @@ header {
 
 h1 {
   margin: 0;
+  color: var(--heading);
 }
 
 .grid {
@@ -134,7 +142,19 @@ button {
   gap: 1rem;
 }
 
-button {
+button.danger,
+.error {
+  color: var(--danger);
+}
+
+a.button {
+  color: inherit;
+  text-decoration: none;
+  font-size: 0.875rem;
+}
+
+button,
+a.button {
   padding: 0.3rem 0.8rem;
   border-radius: 6px;
   border: 1px solid var(--line);
@@ -142,19 +162,160 @@ button {
   cursor: pointer;
 }
 
-button.danger,
-.error {
-  color: var(--danger);
+.account {
+  color: var(--muted);
+  font-size: 0.875rem;
 }
 
-.sign-in {
+/* --- Log-in page ---------------------------------------------------------------------- */
+
+.auth-page {
+  min-height: 100vh;
   display: grid;
-  gap: 0.5rem;
-  max-width: 28rem;
+  place-items: center;
+  padding: 2rem;
+  box-sizing: border-box;
 }
 
-.sign-in .hint {
-  margin: 0;
+.auth-frame {
+  width: min(1100px, 100%);
+  min-height: min(620px, 85vh);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: var(--card);
+  box-shadow: 0 30px 60px -20px rgb(74 42 20 / 0.25);
+}
+
+.auth-side {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 3rem clamp(1.5rem, 6vw, 5rem);
+}
+
+.auth-side h1 {
+  font-size: 2.75rem;
+  font-weight: 800;
+  margin-bottom: 1.75rem;
+}
+
+.auth-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 2rem 2.25rem;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.auth-card > label {
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+
+.auth-card input[type='email'],
+.auth-card input[type='password'] {
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  color: inherit;
+  font-size: 0.95rem;
+  margin-bottom: 0.5rem;
+}
+
+.auth-card input:focus-visible,
+.auth-card button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.auth-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 0.25rem 0 0.75rem;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.95rem;
+}
+
+.check input {
+  accent-color: var(--accent);
+  width: 1.1rem;
+  height: 1.1rem;
+}
+
+button.link {
+  border: none;
+  padding: 0;
+  font-size: 0.95rem;
+  color: inherit;
+}
+
+.auth-card .hint {
+  margin: 0 0 0.5rem;
   font-size: 0.8rem;
   color: var(--muted);
+}
+
+.auth-card .error {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+button.primary,
+button.secondary {
+  padding: 0.8rem;
+  border: none;
+  border-radius: 8px;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+button.primary {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+button.secondary {
+  background: var(--soft);
+  color: var(--text);
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.divider {
+  border-top: 1px solid var(--line);
+  margin: 1.5rem -1rem 0.5rem;
+  text-align: center;
+}
+
+.divider span {
+  display: inline-block;
+  padding: 0.5rem 0;
+  color: var(--muted);
+}
+
+.auth-photo {
+  /* The logo, centred and never cropped, on a warm panel. */
+  background: url('/login-logo.png') center / min(70%, 420px) auto no-repeat,
+    linear-gradient(160deg, #f1e6d8, #e3d1bc);
+}
+
+@media (max-width: 800px) {
+  .auth-frame {
+    grid-template-columns: 1fr;
+  }
+
+  .auth-photo {
+    display: none;
+  }
 }

@@ -1,30 +1,43 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
-  clearToken, downloadExport, getToken, listItems, NotSignedIn, PRODUCT_TYPES, setToken,
-  type Item, type ProductType,
+  exportUrl, listItems, logOut, me, NotSignedIn, PRODUCT_TYPES,
+  type Account, type Item, type ProductType,
 } from './api'
+import { AuthPage } from './AuthPage'
 import { ItemCard } from './ItemCard'
 
 function App() {
-  const [signedIn, setSignedIn] = useState(() => getToken() !== null)
-  const [signInMessage, setSignInMessage] = useState<string | null>(null)
+  // undefined = still checking whether there's a session
+  const [account, setAccount] = useState<Account | null | undefined>(undefined)
+  const [authMessage, setAuthMessage] = useState<string | null>(null)
+  // Stable, so the item list doesn't reload every time App re-renders.
+  const signedOut = useCallback(() => setAccount(null), [])
+
+  useEffect(() => {
+    me()
+      .then(setAccount)
+      .catch((err: Error) => {
+        if (!(err instanceof NotSignedIn)) setAuthMessage(`Can't reach Nookmark: ${err.message}`)
+        setAccount(null)
+      })
+  }, [])
+
+  if (account === undefined) return <main><p>Loading…</p></main>
+  if (account === null) {
+    return (
+      <AuthPage message={authMessage}
+        onSignedIn={(a) => { setAuthMessage(null); setAccount(a) }} />
+    )
+  }
+  return <Items account={account} onSignedOut={signedOut} />
+}
+
+function Items({ account, onSignedOut }: { account: Account; onSignedOut: () => void }) {
   const [items, setItems] = useState<Item[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [filter, setFilter] = useState<ProductType | ''>('')
 
-  // Any call that comes back 401 lands here: forget the token and ask again.
-  function handleError(err: Error) {
-    if (err instanceof NotSignedIn) {
-      clearToken()
-      setSignedIn(false)
-      setSignInMessage(err.message)
-    } else {
-      setError(err.message)
-    }
-  }
-
   useEffect(() => {
-    if (!signedIn) return
     let current = true
     listItems(filter || undefined)
       .then((list) => {
@@ -33,27 +46,24 @@ function App() {
         setError(null)
       })
       .catch((err: Error) => {
-        if (current) handleError(err)
+        if (!current) return
+        if (err instanceof NotSignedIn) onSignedOut() // session ended or expired
+        else setError(err.message)
       })
     return () => { current = false }
-  }, [filter, signedIn])
-
-  if (!signedIn) {
-    return (
-      <main>
-        <header><h1>Nookmark</h1></header>
-        <SignIn message={signInMessage} onDone={() => { setItems(null); setSignedIn(true) }} />
-      </main>
-    )
-  }
+  }, [filter, onSignedOut])
 
   const replace = (updated: Item) =>
     setItems((list) => list?.map((i) => (i.id === updated.id ? updated : i)) ?? null)
   const remove = (id: number) => setItems((list) => list?.filter((i) => i.id !== id) ?? null)
-  const signOut = () => {
-    clearToken()
-    setSignInMessage(null)
-    setSignedIn(false)
+
+  async function signOut() {
+    try {
+      await logOut() // ends the session on the server, not just in this browser
+    } catch {
+      // already signed out
+    }
+    onSignedOut()
   }
 
   return (
@@ -70,10 +80,9 @@ function App() {
             </select>
           </div>
           {/* Always exports every item, whatever the filter shows. */}
-          <button type="button" className="button" onClick={() => downloadExport().catch(handleError)}>
-            Export to Excel
-          </button>
-          <button type="button" onClick={signOut}>Sign out</button>
+          <a className="button" href={exportUrl}>Export to Excel</a>
+          <span className="account">{account.email}</span>
+          <button type="button" onClick={signOut}>Log out</button>
         </div>
       </header>
 
@@ -90,30 +99,6 @@ function App() {
         ))}
       </section>
     </main>
-  )
-}
-
-function SignIn({ message, onDone }: { message: string | null; onDone: () => void }) {
-  const [token, setValue] = useState('')
-
-  function submit(event: FormEvent) {
-    event.preventDefault()
-    if (!token.trim()) return
-    setToken(token)
-    onDone()
-  }
-
-  return (
-    <form className="sign-in" onSubmit={submit}>
-      {message && <p role="alert" className="error">{message}</p>}
-      <label htmlFor="token">Access token</label>
-      <input id="token" type="password" autoComplete="off" value={token}
-        onChange={(e) => setValue(e.target.value)} placeholder="nm_…" />
-      <p className="hint">
-        Get one with <code>docker compose exec backend python -m app.users create your-name</code>
-      </p>
-      <button type="submit">Sign in</button>
-    </form>
   )
 }
 

@@ -16,6 +16,9 @@ class Settings(BaseSettings):
     identify_per_minute: int = 5
     identify_per_day: int = 50
     identify_all_users_per_day: int = 300
+    # Send the session cookie over HTTPS only. Chrome and Firefox count http://localhost as
+    # secure, so this works locally too; only turn it off for another local host name.
+    cookie_secure: bool = True
     # Comma-separated list of frontend origins allowed to call the API.
     cors_origins: str = "http://localhost:5180"
 

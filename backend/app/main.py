@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app import models  # noqa: F401  (registers tables on Base before create_all)
 from app.config import settings
 from app.db import create_tables, get_db
-from app.routers import identify, items
+from app.routers import auth, identify, items
 
 
 @asynccontextmanager
@@ -29,10 +29,12 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
+    allow_credentials=True,  # the web app's session cookie
     allow_methods=["GET", "POST", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
 )
 
+app.include_router(auth.router)
 app.include_router(items.router)
 app.include_router(identify.router)
 

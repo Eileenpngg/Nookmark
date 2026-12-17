@@ -6,11 +6,18 @@ os.environ["DATABASE_URL"] = "sqlite:///:memory:"
 os.environ["GROQ_API_KEY"] = "test-key"
 
 import pytest  # noqa: E402
+from argon2 import PasswordHasher  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
+import app.auth as auth_module  # noqa: E402
+from app.auth import create_account, start_session  # noqa: E402
 from app.db import Base, SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
-from app.users import create_user  # noqa: E402
+
+# Real settings use 64 MiB and several passes per hash, on purpose. Tests make many accounts,
+# so they use cheap settings; the code path is the same.
+auth_module.hasher = PasswordHasher(time_cost=1, memory_cost=1024, parallelism=1)
+PASSWORD = "correct horse battery"
 
 
 @pytest.fixture(autouse=True)
@@ -25,9 +32,11 @@ def no_network(monkeypatch):
 
 
 def signed_in(name: str) -> TestClient:
-    """A client that sends a new user's token with every request."""
+    """A client for a new account <name>@example.com, sending a session token (like the
+    extension does) with every request."""
     with SessionLocal() as db:
-        _, token, _ = create_user(db, name)
+        user = create_account(db, f"{name}@example.com", PASSWORD)
+        token = start_session(db, user, "script")
     return TestClient(app, headers={"Authorization": f"Bearer {token}"})
 
 

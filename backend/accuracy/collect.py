@@ -59,7 +59,7 @@ def main() -> None:
     # From the environment, not a flag, so the token doesn't land in your shell history.
     token = os.environ.get("NOOKMARK_TOKEN")
     if not token:
-        sys.exit("Set NOOKMARK_TOKEN to your access token (python -m app.users create ...).")
+        sys.exit("Set NOOKMARK_TOKEN (get one: python -m app.users script-token you@example.com).")
     with httpx2.Client(timeout=30, headers={"Authorization": f"Bearer {token}"}) as client:
         added = collect(args.api, HERE / "images", HERE / "cases.csv", client)
     print(f"Added {added} screenshot(s). Now fill in true_type, must_words and true_brand "

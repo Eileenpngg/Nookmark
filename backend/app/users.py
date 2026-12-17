@@ -1,86 +1,79 @@
-"""Create users and access tokens. There is no sign-up page: whoever runs the server adds people.
+"""Account tasks for whoever runs the server. People sign up in the web app.
 
-    docker compose exec backend python -m app.users create eileen --claim-unowned
-    docker compose exec backend python -m app.users new-token eileen
     docker compose exec backend python -m app.users list
+    docker compose exec backend python -m app.users claim-unowned you@example.com
+    docker compose exec backend python -m app.users reset-password you@example.com
+    docker compose exec backend python -m app.users script-token you@example.com
 
-The token is printed once and never stored, only its hash. Lost it? Run new-token: the old
-token stops working straight away.
+claim-unowned: items saved before accounts existed become yours.
+reset-password: asks for a new password (not echoed) and signs out every session.
+script-token: prints a 30-day token for scripts such as accuracy.collect. Shown once.
 """
 
 import argparse
+import getpass
 import sys
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
-from app.auth import hash_token, new_token
+from app.auth import AuthError, check_password_rules, hash_password, normalise_email, start_session
 from app.db import SessionLocal, create_tables
-from app.models import Item, User
+from app.models import AuthSession, Item, User
 
 
-class UserError(ValueError):
-    pass
-
-
-def create_user(db: Session, name: str, claim_unowned: bool = False) -> tuple[User, str, int]:
-    """Add a user. With claim_unowned, items saved before accounts existed become theirs."""
-    name = name.strip()
-    if not name or len(name) > 60:
-        raise UserError("Name must be 1-60 characters")
-    if db.scalar(select(User).where(User.name == name)):
-        raise UserError(f"User {name!r} already exists")
-    token = new_token()
-    user = User(name=name, token_hash=hash_token(token))
-    db.add(user)
-    db.flush()  # gives user.id
-    claimed = 0
-    if claim_unowned:
-        claimed = db.execute(
-            update(Item).where(Item.user_id.is_(None)).values(user_id=user.id)
-        ).rowcount
-    db.commit()
-    return user, token, claimed
-
-
-def replace_token(db: Session, name: str) -> str:
-    user = db.scalar(select(User).where(User.name == name))
+def find_user(db: Session, email: str) -> User:
+    user = db.scalar(select(User).where(User.email == normalise_email(email)))
     if user is None:
-        raise UserError(f"No user called {name!r}")
-    token = new_token()
-    user.token_hash = hash_token(token)
+        raise AuthError(f"No account for {email}. Sign up in the web app first.")
+    return user
+
+
+def claim_unowned(db: Session, email: str) -> int:
+    user = find_user(db, email)
+    claimed = db.execute(update(Item).where(Item.user_id.is_(None)).values(user_id=user.id)).rowcount
     db.commit()
-    return token
+    return claimed
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Manage Nookmark users and access tokens.")
+def reset_password(db: Session, email: str, password: str) -> None:
+    user = find_user(db, email)
+    check_password_rules(password)
+    user.password_hash = hash_password(password)
+    db.execute(delete(AuthSession).where(AuthSession.user_id == user.id))  # sign out everywhere
+    db.commit()
+
+
+def main(argv: list[str] | None = None, ask=getpass.getpass) -> int:
+    parser = argparse.ArgumentParser(description="Nookmark account tasks.")
     commands = parser.add_subparsers(dest="command", required=True)
-    create = commands.add_parser("create", help="add a user and print their token")
-    create.add_argument("name")
-    create.add_argument("--claim-unowned", action="store_true",
-                        help="give this user the items saved before accounts existed")
-    commands.add_parser("new-token", help="replace a user's token").add_argument("name")
-    commands.add_parser("list", help="show users")
+    commands.add_parser("list", help="show accounts")
+    for name, text in [("claim-unowned", "take the items saved before accounts existed"),
+                       ("reset-password", "set a new password and sign out everywhere"),
+                       ("script-token", "print a 30-day token for scripts")]:
+        commands.add_parser(name, help=text).add_argument("email")
     args = parser.parse_args(argv)
 
     create_tables()
     with SessionLocal() as db:
         try:
-            if args.command == "create":
-                user, token, claimed = create_user(db, args.name, args.claim_unowned)
-                print(f"Created {user.name}. Claimed {claimed} existing item(s).")
-            elif args.command == "new-token":
-                token = replace_token(db, args.name)
-                print(f"New token for {args.name}. The old one no longer works.")
-            else:
+            if args.command == "list":
                 for user in db.scalars(select(User).order_by(User.id)):
-                    print(f"{user.id}  {user.name}  created {user.created_at:%Y-%m-%d}")
-                return 0
-        except UserError as err:
+                    print(f"{user.id}  {user.email}  joined {user.created_at:%Y-%m-%d}")
+            elif args.command == "claim-unowned":
+                print(f"{claim_unowned(db, args.email)} item(s) now belong to {args.email}.")
+            elif args.command == "reset-password":
+                password = ask("New password: ")
+                if password != ask("Again: "):
+                    raise AuthError("The two passwords don't match")
+                reset_password(db, args.email, password)
+                print("Password changed. All sessions were signed out.")
+            else:
+                token = start_session(db, find_user(db, args.email), "script")
+                print(f"\n  {token}\n\nValid for 30 days. Shown once: copy it now.")
+        except AuthError as err:
             print(err, file=sys.stderr)
             return 1
-    print(f"\n  {token}\n\nCopy it now: it is not stored and won't be shown again.")
     return 0
 
 

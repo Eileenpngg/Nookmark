@@ -2,7 +2,8 @@
 // The page script never gets the API address or makes network calls itself.
 
 const API_URL = "http://localhost:8100";
-const NO_TOKEN = "Add your access token first: right-click the Nookmark icon → Options.";
+const NO_TOKEN = "Log in first: right-click the Nookmark icon → Options.";
+const OPTIONS_PAGE = chrome.runtime.getURL("options.html");
 
 // Clicking the toolbar icon grants activeTab for this tab, then we inject the selector.
 chrome.action.onClicked.addListener(async (tab) => {
@@ -15,8 +16,23 @@ chrome.action.onClicked.addListener(async (tab) => {
 });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  // Only accept messages from our own content script, in a real tab.
-  if (sender.id !== chrome.runtime.id || !sender.tab) return false;
+  if (sender.id !== chrome.runtime.id) return false;
+
+  // Log-in and log-out come only from our own Options page.
+  if (sender.url?.startsWith(OPTIONS_PAGE)) {
+    if (message.type === "login") {
+      logIn(String(message.email ?? ""), String(message.password ?? "")).then(sendResponse);
+      return true;
+    }
+    if (message.type === "logout") {
+      logOut().then(sendResponse);
+      return true;
+    }
+    return false;
+  }
+
+  // Everything else only from our own content script, in a real tab.
+  if (!sender.tab) return false;
 
   if (message.type === "capture") {
     chrome.tabs
@@ -54,6 +70,33 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   return false;
 });
 
+// The API returns a session token for the extension. It's kept in chrome.storage.local,
+// which the pages you visit can't read.
+async function logIn(email, password) {
+  try {
+    const response = await fetch(`${API_URL}/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password, client: "extension" }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || typeof data.token !== "string") {
+      return { ok: false, error: typeof data.detail === "string" ? data.detail : `Error ${response.status}` };
+    }
+    await chrome.storage.local.set({ token: data.token, email: data.email });
+    return { ok: true, email: data.email };
+  } catch {
+    return { ok: false, error: "Can't reach Nookmark. Is the backend running?" };
+  }
+}
+
+// Ends the session on the server too, so a copied token stops working.
+async function logOut() {
+  await request("POST", "/auth/logout");
+  await chrome.storage.local.remove(["token", "email"]);
+  return { ok: true };
+}
+
 async function save(imageDataUrl, country, identification, sourceUrl) {
   const form = new FormData();
   form.append("image", await (await fetch(imageDataUrl)).blob(), "screenshot.jpg");
@@ -90,7 +133,10 @@ async function request(method, path, body) {
   }
   try {
     const response = await fetch(`${API_URL}${path}`, options);
-    if (response.status === 401) return { ok: false, error: `Token not accepted. ${NO_TOKEN}` };
+    if (response.status === 401) {
+      await chrome.storage.local.remove(["token", "email"]); // expired or logged out elsewhere
+      return { ok: false, error: `Your session ended. ${NO_TOKEN}` };
+    }
     const data = await response.json().catch(() => ({}));
     if (response.ok) return { ok: true, result: data };
 

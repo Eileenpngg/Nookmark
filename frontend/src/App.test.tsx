@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
@@ -6,9 +6,11 @@ import type { Item } from './api'
 import { basket, lamp } from './testData'
 
 // A fake backend: answers the calls the web app makes, and records them.
-const TOKEN = 'nm_test-token'
+// `signedIn` stands for the session cookie the real API would set.
+const PASSWORD = 'correct horse battery'
 let items: Item[]
-let calls: { method: string; path: string; body?: unknown; auth: string | null }[]
+let signedIn: boolean
+let calls: { method: string; path: string; body?: unknown; credentials?: string }[]
 
 function json(data: unknown, status = 200) {
   return new Response(status === 204 ? null : JSON.stringify(data), {
@@ -18,26 +20,32 @@ function json(data: unknown, status = 200) {
 
 beforeEach(() => {
   items = [lamp, basket]
+  signedIn = true
   calls = []
-  localStorage.setItem('nookmark-token', TOKEN)
-  // jsdom has no blob: URLs.
-  URL.createObjectURL = vi.fn(() => 'blob:fake')
-  URL.revokeObjectURL = vi.fn()
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const { pathname, searchParams } = new URL(url)
     const method = init?.method ?? 'GET'
     const body = init?.body ? JSON.parse(String(init.body)) : undefined
-    const auth = new Headers(init?.headers).get('Authorization')
-    calls.push({ method, path: pathname + (searchParams.size ? `?${searchParams}` : ''), body, auth })
-    if (auth !== `Bearer ${TOKEN}`) return json({ detail: 'Missing or invalid access token' }, 401)
-    const id = Number(pathname.split('/')[2])
-    // Plain text bodies: jsdom's Blob can't be put in Node's Response.
-    if (pathname.endsWith('/image')) return new Response('jpeg')
-    if (pathname === '/items/export') {
-      return new Response('xlsx', {
-        headers: { 'Content-Disposition': 'attachment; filename="nookmark-2026-12-17.xlsx"' },
-      })
+    calls.push({ method, path: pathname + (searchParams.size ? `?${searchParams}` : ''), body,
+      credentials: init?.credentials })
+
+    if (pathname === '/auth/login') {
+      if (body.password !== PASSWORD) return json({ detail: 'Wrong email or password' }, 401)
+      signedIn = true
+      return json({ email: body.email })
     }
+    if (pathname === '/auth/signup') {
+      signedIn = true
+      return json({ email: body.email }, 201)
+    }
+    if (!signedIn) return json({ detail: 'Please log in' }, 401)
+    if (pathname === '/auth/me') return json({ email: 'eileen@example.com' })
+    if (pathname === '/auth/logout') {
+      signedIn = false
+      return json(null, 204)
+    }
+
+    const id = Number(pathname.split('/')[2])
     if (method === 'GET') {
       const type = searchParams.get('product_type')
       return json(type ? items.filter((i) => i.product_type === type) : items)
@@ -46,8 +54,7 @@ beforeEach(() => {
       if (body.currency === 'XXX') {
         return json({ detail: [{ loc: ['body', 'currency'], msg: 'Unknown currency' }] }, 422)
       }
-      const updated = { ...items.find((i) => i.id === id)!, ...body }
-      return json(updated)
+      return json({ ...items.find((i) => i.id === id)!, ...body })
     }
     if (method === 'DELETE') return json(null, 204)
     return json({ detail: 'Not found' }, 404)
@@ -55,12 +62,101 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  localStorage.clear()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
 
 const card = (name: string) => screen.getByRole('article', { name })
+
+async function fillLogin(email: string, password: string) {
+  await userEvent.type(await screen.findByLabelText('Email'), email)
+  await userEvent.type(screen.getByLabelText('Password'), password)
+}
+
+describe('logging in', () => {
+  it('shows the log-in page when there is no session', async () => {
+    signedIn = false
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: 'Login' })).toBeTruthy()
+    expect((screen.getByLabelText('Remember me') as HTMLInputElement).checked).toBe(true)
+    expect(screen.queryByRole('article')).toBeNull()
+  })
+
+  it('logs in and shows your items', async () => {
+    signedIn = false
+    render(<App />)
+    await fillLogin('eileen@example.com', PASSWORD)
+    await userEvent.click(screen.getByLabelText('Remember me')) // untick
+    await userEvent.click(screen.getByRole('button', { name: 'Log in' }))
+
+    await screen.findByRole('article', { name: 'Rattan Floor Lamp' })
+    const loginCall = calls.find((c) => c.path === '/auth/login')
+    expect(loginCall?.body).toEqual({ email: 'eileen@example.com', password: PASSWORD, remember: false })
+    expect(calls.every((c) => c.credentials === 'include')).toBe(true) // the cookie is sent
+  })
+
+  it('shows the error for a wrong password', async () => {
+    signedIn = false
+    render(<App />)
+    await fillLogin('eileen@example.com', 'wrong password')
+    await userEvent.click(screen.getByRole('button', { name: 'Log in' }))
+    expect((await screen.findByRole('alert')).textContent).toBe('Wrong email or password')
+  })
+
+  it('creates an account', async () => {
+    signedIn = false
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Create an account' }))
+    expect(screen.getByRole('heading', { name: 'Create account' })).toBeTruthy()
+    await fillLogin('new@example.com', 'a long enough password')
+    await userEvent.click(screen.getByRole('button', { name: 'Create account' }))
+
+    await screen.findByRole('article', { name: 'Rattan Floor Lamp' })
+    expect(calls.find((c) => c.path === '/auth/signup')?.body)
+      .toEqual({ email: 'new@example.com', password: 'a long enough password', remember: true })
+  })
+
+  it('checks the password length before signing up', async () => {
+    signedIn = false
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Create an account' }))
+    await fillLogin('new@example.com', 'short')
+    await userEvent.click(screen.getByRole('button', { name: 'Create account' }))
+    expect(screen.getByRole('alert').textContent).toBe('Password must be at least 8 characters')
+    expect(calls.some((c) => c.path === '/auth/signup')).toBe(false)
+  })
+
+  it('explains how to reset a forgotten password', async () => {
+    signedIn = false
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Forgot password?' }))
+    expect(screen.getByText(/reset-password/)).toBeTruthy()
+  })
+
+  it('logs out on the server', async () => {
+    render(<App />)
+    await screen.findByRole('article', { name: 'Rattan Floor Lamp' })
+    expect(screen.getByText('eileen@example.com')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Log out' }))
+
+    expect(await screen.findByRole('heading', { name: 'Login' })).toBeTruthy()
+    expect(calls.at(-1)).toMatchObject({ method: 'POST', path: '/auth/logout' })
+  })
+
+  it('goes back to the log-in page when the session ends', async () => {
+    render(<App />)
+    await screen.findByRole('article', { name: 'Rattan Floor Lamp' })
+    signedIn = false // e.g. expired, or logged out in another tab
+    await userEvent.selectOptions(screen.getByLabelText('Type'), 'storage')
+    expect(await screen.findByRole('heading', { name: 'Login' })).toBeTruthy()
+  })
+
+  it("says so when the API can't be reached", async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
+    render(<App />)
+    expect((await screen.findByRole('alert')).textContent).toContain("Can't reach Nookmark")
+  })
+})
 
 describe('item list', () => {
   it('shows saved items with price and shop link', async () => {
@@ -88,23 +184,12 @@ describe('item list', () => {
     expect(calls.at(-1)?.path).toBe('/items?product_type=storage')
   })
 
-  it('downloads the Excel export with the token', async () => {
-    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
-    render(<App />)
-    await screen.findByRole('article', { name: 'Rattan Floor Lamp' })
-    await userEvent.click(screen.getByRole('button', { name: 'Export to Excel' }))
-
-    expect(calls.at(-1)).toMatchObject({ path: '/items/export', auth: `Bearer ${TOKEN}` })
-    const link = click.mock.contexts[0] as HTMLAnchorElement
-    expect(link.download).toBe('nookmark-2026-12-17.xlsx')
-    expect(link.href).toBe('blob:fake')
-  })
-
-  it('loads screenshots with the token', async () => {
+  it('links to the Excel export and the screenshots (the cookie goes with them)', async () => {
     render(<App />)
     const basketCard = await screen.findByRole('article', { name: 'Seagrass Basket' })
-    await waitFor(() => expect(basketCard.querySelector('img')?.getAttribute('src')).toBe('blob:fake'))
-    expect(calls.find((c) => c.path === '/items/1/image')?.auth).toBe(`Bearer ${TOKEN}`)
+    expect(screen.getByRole('link', { name: 'Export to Excel' }).getAttribute('href'))
+      .toBe('http://localhost:8100/items/export')
+    expect(basketCard.querySelector('img')?.getAttribute('src')).toBe('http://localhost:8100/items/1/image')
   })
 
   it('says so when there are no items', async () => {
@@ -169,41 +254,5 @@ describe('deleting', () => {
 
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
     expect(card('Seagrass Basket')).toBeTruthy()
-  })
-})
-
-describe('signing in', () => {
-  it('asks for a token and calls nothing without one', async () => {
-    localStorage.clear()
-    render(<App />)
-    expect(screen.getByLabelText('Access token')).toBeTruthy()
-    expect(calls).toEqual([])
-  })
-
-  it('sends the pasted token with every call', async () => {
-    localStorage.clear()
-    render(<App />)
-    await userEvent.type(screen.getByLabelText('Access token'), `  ${TOKEN} `)
-    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
-
-    await screen.findByRole('article', { name: 'Rattan Floor Lamp' })
-    expect(calls[0]).toMatchObject({ path: '/items', auth: `Bearer ${TOKEN}` })
-    expect(localStorage.getItem('nookmark-token')).toBe(TOKEN) // spaces trimmed
-  })
-
-  it('asks again when the token is rejected, and forgets it', async () => {
-    localStorage.setItem('nookmark-token', 'nm_revoked')
-    render(<App />)
-    expect((await screen.findByRole('alert')).textContent).toBe('That access token was not accepted')
-    expect(screen.getByLabelText('Access token')).toBeTruthy()
-    expect(localStorage.getItem('nookmark-token')).toBeNull()
-  })
-
-  it('signs out', async () => {
-    render(<App />)
-    await screen.findByRole('article', { name: 'Rattan Floor Lamp' })
-    await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
-    expect(screen.getByLabelText('Access token')).toBeTruthy()
-    expect(localStorage.getItem('nookmark-token')).toBeNull()
   })
 })
