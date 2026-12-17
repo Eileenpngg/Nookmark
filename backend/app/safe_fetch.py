@@ -27,12 +27,12 @@ import httpx2
 
 from app.images import MAX_UPLOAD_BYTES, InvalidImage, prepare_image
 
-# The shops' image servers, as their photo links usually look. NOT YET CONFIRMED on real
-# product pages: a refused photo says which host it came from, so add it here if needed.
-#   Shopee  down-sg.img.susercontent.com, down-my.img.susercontent.com
-#   Lazada  laz-img-sg.alicdn.com (seen in a real Lazada SG page's product data, Dec 2026),
-#           img.lazcdn.com, sg-live-01.slatic.net
-#   IKEA    www.ikea.com/sg/en/images/products/...
+# The shops' image servers. A refused photo says which host it came from, so add it here if
+# a shop uses another one.
+#   Lazada  laz-img-sg.alicdn.com (product data) and img.lazcdn.com (share image):
+#           both seen on a real Lazada SG product page, Dec 2026. Also sg-live-01.slatic.net.
+#   IKEA    www.ikea.com/sg/en/images/products/... (seen on a real IKEA SG page, Dec 2026)
+#   Shopee  down-sg.img.susercontent.com, down-my.img.susercontent.com (NOT yet confirmed)
 PHOTO_HOSTS = (
     "susercontent.com", "lazcdn.com", "slatic.net", "ikea.com",
     # Exact names only: alicdn.com as a whole is Alibaba's entire content network.
@@ -41,7 +41,10 @@ PHOTO_HOSTS = (
 MAX_REDIRECTS = 3
 TIMEOUT_SECONDS = 10
 MAX_URL_LENGTH = 2048
-IMAGE_TYPES = ("image/jpeg", "image/png", "image/webp")
+# image/jpg and image/pjpeg aren't official names, but servers send them: Lazada's image
+# server labels JPEGs image/jpg (seen Dec 2026). The label is only a first filter; the real
+# check is prepare_image decoding the file as JPEG, PNG or WebP.
+IMAGE_TYPES = ("image/jpeg", "image/jpg", "image/pjpeg", "image/png", "image/webp")
 # Ask for formats we can read; without this some CDNs send AVIF.
 ACCEPT = "image/webp,image/jpeg,image/png;q=0.9"
 USER_AGENT = "Mozilla/5.0 (compatible; NookmarkBot/0.1)"

@@ -33,6 +33,21 @@ def ok_photo(request):
     return httpx2.Response(200, headers={"content-type": "image/jpeg"}, content=jpeg_bytes())
 
 
+@pytest.mark.parametrize("content_type", ["image/jpg", "image/pjpeg", "image/jpeg; charset=binary"])
+def test_non_standard_jpeg_labels_are_accepted(content_type):
+    # Lazada's image server sends image/jpg. The file itself is still checked by decoding it.
+    client, _ = client_for(lambda r: httpx2.Response(200, headers={"content-type": content_type},
+                                                     content=jpeg_bytes()))
+    assert fetch_photo(PHOTO, client, public_resolver)[:2] == b"\xff\xd8"
+
+
+def test_a_page_labelled_as_a_jpeg_is_still_refused():
+    client, _ = client_for(lambda r: httpx2.Response(200, headers={"content-type": "image/jpg"},
+                                                     content=b"<html><script>x</script></html>"))
+    with pytest.raises(PhotoRefused, match="readable image"):
+        fetch_photo(PHOTO, client, public_resolver)
+
+
 def test_downloads_and_reencodes_a_shop_photo():
     client, requested = client_for(ok_photo)
     data = fetch_photo(PHOTO, client, public_resolver)
