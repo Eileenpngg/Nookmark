@@ -52,6 +52,33 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  if (message.type === "listBoards") {
+    request("GET", "/boards").then(sendResponse);
+    return true;
+  }
+
+  if (message.type === "createBoard") {
+    const name = String(message.name ?? "").trim().slice(0, 80);
+    if (!name) {
+      sendResponse({ ok: false, error: "Give the board a name" });
+      return false;
+    }
+    request("POST", "/boards", { name }).then(sendResponse);
+    return true;
+  }
+
+  if (message.type === "attachPhoto") {
+    // The backend downloads it, and only from the shops' own image servers.
+    const id = Number(message.itemId);
+    const url = String(message.url ?? "");
+    if (!Number.isInteger(id) || id <= 0 || !url.startsWith("https://")) {
+      sendResponse({ ok: false, error: "No usable photo link" });
+      return false;
+    }
+    request("POST", `/items/${id}/photo`, { url: url.slice(0, 2048) }).then(sendResponse);
+    return true;
+  }
+
   if (message.type === "attach") {
     const id = Number(message.itemId);
     if (!Number.isInteger(id) || id <= 0) {
@@ -64,7 +91,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   if (message.type === "save") {
     // The page address comes from Chrome (sender.tab), not from the page itself.
-    save(message.imageDataUrl, message.country, message.identification, sender.tab.url).then(sendResponse);
+    save(message.imageDataUrl, message.country, message.identification, sender.tab.url, message.boardId)
+      .then(sendResponse);
     return true;
   }
   return false;
@@ -76,6 +104,7 @@ async function logIn(email, password) {
   try {
     const response = await fetch(`${API_URL}/auth/login`, {
       method: "POST",
+      credentials: "omit",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email, password, client: "extension" }),
     });
@@ -97,12 +126,13 @@ async function logOut() {
   return { ok: true };
 }
 
-async function save(imageDataUrl, country, identification, sourceUrl) {
+async function save(imageDataUrl, country, identification, sourceUrl, boardId) {
   const form = new FormData();
   form.append("image", await (await fetch(imageDataUrl)).blob(), "screenshot.jpg");
   form.append("country", country);
   form.append("identification", JSON.stringify(identification));
   if (sourceUrl?.startsWith("http")) form.append("source_url", sourceUrl.slice(0, 2048));
+  if (Number.isInteger(boardId) && boardId > 0) form.append("board_id", String(boardId));
   return post("/items/screenshot", form);
 }
 
@@ -125,7 +155,9 @@ async function request(method, path, body) {
   const { token } = await chrome.storage.local.get("token");
   if (!token) return { ok: false, error: NO_TOKEN };
 
-  const options = { method, headers: { Authorization: `Bearer ${token}` } };
+  // credentials "omit": never send the web app's login cookie along. The extension signs in
+  // only with its own token, so a cookie can't stand in for a missing or ended log-in.
+  const options = { method, credentials: "omit", headers: { Authorization: `Bearer ${token}` } };
   if (body instanceof FormData) options.body = body;
   else if (body !== undefined) {
     options.body = JSON.stringify(body);

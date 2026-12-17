@@ -153,10 +153,12 @@
     showResult(reply.result, imageDataUrl, country);
   }
 
-  async function saveItem(button, imageDataUrl, country, identification) {
+  async function saveItem(button, imageDataUrl, country, identification, boardSelect) {
     button.disabled = true;
     button.textContent = "Saving…";
-    const reply = await chrome.runtime.sendMessage({ type: "save", imageDataUrl, country, identification });
+    const boardId = /^\d+$/.test(boardSelect.value) ? Number(boardSelect.value) : null;
+    if (boardId) await chrome.storage.local.set({ boardId }); // offered first next time
+    const reply = await chrome.runtime.sendMessage({ type: "save", imageDataUrl, country, identification, boardId });
     if (!reply?.ok) {
       button.disabled = false;
       button.textContent = "Save";
@@ -167,6 +169,10 @@
 
   function showResult({ identification: item, search_links: links }, imageDataUrl, country) {
     const details = [item.colour, item.material, item.style].filter(Boolean).join(" · ");
+    const boardSelect = el("select", {}, el("option", { value: "" }, "No board"));
+    const newBoardRow = el("div", { className: "row" });
+    newBoardRow.style.display = "none";
+    loadBoards(boardSelect, newBoardRow);
     panel.replaceChildren(
       el("div", { className: "name" }, item.item_name),
       el("div", { className: "muted" }, `${item.product_type}${item.brand ? ` · ${item.brand}` : ""}`),
@@ -175,16 +181,68 @@
       el("p", {}, "Search for it:"),
       el("div", { className: "row" }, ...links.filter(isSafeLink).map((l) =>
         el("a", { href: l.url, target: "_blank", rel: "noopener noreferrer" }, l.shop))),
+      el("label", {}, "Save to board", boardSelect),
+      newBoardRow,
       el("div", { className: "row" },
         el("button", {
           className: "primary",
-          onclick: (e) => saveItem(e.currentTarget, imageDataUrl, country, item),
+          onclick: (e) => saveItem(e.currentTarget, imageDataUrl, country, item, boardSelect),
         }, "Save"),
         el("button", { onclick: reselect }, "Select another"),
         el("button", { onclick: close }, "Done"),
       ),
     );
     hint.textContent = "Drag again to select another item";
+  }
+
+  // Fill the board list; the board used last time is picked first. The last choice,
+  // "+ New board…", shows a name box to create one without leaving the reel.
+  const NEW_BOARD = "new";
+
+  async function loadBoards(select, newBoardRow) {
+    const [reply, { boardId }] = await Promise.all([
+      chrome.runtime.sendMessage({ type: "listBoards" }),
+      chrome.storage.local.get("boardId"),
+    ]);
+    if (!reply?.ok) return; // saving without a board still works
+    select.append(...reply.result.map((b) => el("option", { value: String(b.id) }, b.name)),
+      el("option", { value: NEW_BOARD }, "+ New board…"));
+    if (reply.result.some((b) => b.id === boardId)) select.value = String(boardId);
+
+    let previous = select.value;
+    select.addEventListener("change", () => {
+      if (select.value !== NEW_BOARD) {
+        previous = select.value;
+        return;
+      }
+      const name = el("input", { maxLength: 80, placeholder: "Board name, e.g. Living Room" });
+      Object.assign(name.style, { flex: "1", width: "auto", marginTop: "0" });
+      const cancel = () => {
+        select.value = previous;
+        newBoardRow.style.display = "none";
+      };
+      const create = el("button", {
+        className: "primary",
+        onclick: async () => {
+          if (!name.value.trim()) return name.focus();
+          create.disabled = true;
+          const made = await chrome.runtime.sendMessage({ type: "createBoard", name: name.value });
+          create.disabled = false;
+          if (!made?.ok) return alertInPanel(made?.error || "Couldn't create the board");
+          const option = el("option", { value: String(made.result.id) }, made.result.name);
+          select.insertBefore(option, select.lastElementChild); // keep "+ New board…" last
+          select.value = previous = option.value;
+          newBoardRow.style.display = "none";
+        },
+      }, "Create");
+      name.addEventListener("keydown", (e) => {
+        e.stopPropagation(); // typing here mustn't trigger the page's keyboard shortcuts
+        if (e.key === "Enter") create.click();
+      });
+      newBoardRow.replaceChildren(name, create, el("button", { onclick: cancel }, "Cancel"));
+      newBoardRow.style.display = "";
+      name.focus();
+    });
   }
 
   function showError(message) {
@@ -239,7 +297,20 @@
     if (!isProduct || !title) return null;
     const canonical = document.querySelector('link[rel="canonical"]')?.href;
     const url = canonical?.startsWith("https://") ? canonical : location.href.split("#")[0];
-    return { title: String(title).slice(0, 300), price, currency, url };
+    return { title: String(title).slice(0, 300), price, currency, url, image: productImage(product, meta) };
+  }
+
+  // The product photo: from the product data, else the page's share image. https only.
+  function productImage(product, meta) {
+    const first = [product?.image].flat()[0];
+    const candidate = (typeof first === "string" ? first : first?.url) || meta("og:image");
+    if (typeof candidate !== "string" || !candidate.trim()) return null;
+    try {
+      const url = new URL(candidate, location.href);
+      return url.protocol === "https:" ? url.href : null;
+    } catch {
+      return null;
+    }
   }
 
   // Shops that show the price only on the page, not in product data. Checked on real pages:
@@ -329,10 +400,13 @@
       button.disabled = false;
       return alertInPanel(reply?.error || "Couldn't attach");
     }
-    panel.replaceChildren(
-      el("p", {}, `Attached ✓ ${currency} ${price.toFixed(2)}`),
-      el("div", { className: "row" }, el("button", { onclick: close }, "Done")),
-    );
+    const done = el("p", {}, `Attached ✓ ${currency} ${price.toFixed(2)}`);
+    const photoNote = el("p", { className: "muted" }, product.image ? "Saving the product photo…" : "No product photo on this page.");
+    panel.replaceChildren(done, photoNote, el("div", { className: "row" }, el("button", { onclick: close }, "Done")));
+    if (product.image) {
+      const photo = await chrome.runtime.sendMessage({ type: "attachPhoto", itemId: Number(itemId), url: product.image });
+      photoNote.textContent = photo?.ok ? "Product photo saved ✓" : `Photo not saved: ${photo?.error || "unknown error"}`;
+    }
   }
 
   function alertInPanel(message) {

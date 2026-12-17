@@ -41,14 +41,14 @@ Other account tasks (run by whoever runs the server): `list`, `reset-password yo
 1. Start the backend (`docker compose up`).
 2. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, pick the `extension/` folder.
 3. Right-click the Nookmark icon → **Options**, log in with your Nookmark email and password.
-4. On any page with a reel, click the Nookmark icon, drag a box around an item, pick your country, then **Confirm**, then **Save**.
-5. Open a shop link, go to the product you want, click the Nookmark icon again: it reads the product's name, price and currency from the page (standard product data, meta tags or microdata) and attaches them to a saved item. If the page has no readable price, you type it. Prices come from the shop page or from you, never from the AI. A page with several marked-up prices (search or category results) is not treated as a product page, so you get the selection box there. Lazada puts no price in its product data, so on Lazada product pages the sale price is read from the page itself (not the crossed-out original price or "you may also like" prices); the currency comes from the site (`.sg` = SGD, `.com.my` = MYR).
+4. On any page with a reel, click the Nookmark icon, drag a box around an item, pick your country, then **Confirm**, choose a board (the last one used is picked), then **Save**.
+5. Open a shop link, go to the product you want, click the Nookmark icon again: it reads the product's name, price and currency from the page (standard product data, meta tags or microdata) and attaches them to a saved item. If the page has no readable price, you type it. Prices come from the shop page or from you, never from the AI. A page with several marked-up prices (search or category results) is not treated as a product page, so you get the selection box there. Lazada puts no price in its product data, so on Lazada product pages the sale price is read from the page itself (not the crossed-out original price or "you may also like" prices); the currency comes from the site (`.sg` = SGD, `.com.my` = MYR). The product photo link is read from the page too, and the backend downloads the photo (see Security); boards show it instead of your screenshot.
 
 Permissions: `activeTab` (screenshot only the tab you clicked the icon on, only after you click), `scripting` (show the selector), `storage` (remember your country and the session token), and network access to `http://localhost:8100` only. Log-in happens in the extension's service worker: the password is never stored, and the session token is kept where the pages you visit can't read it. Log out ends the session on the server. The screenshot is cropped in your browser and sent only after you press Confirm.
 
 ## Web app
 
-http://localhost:5180 asks you to log in, then lists your saved items with their screenshot, type, brand, price and shop link. Filter by product type, edit (name, type, brand, price, currency, shop link) or delete. **Export to Excel** downloads every item (not just the filtered ones). Edits are checked in the browser first and only the changed fields are sent; the API checks them again. Shop links are shown only if they are `https://`. You stay logged in with a session cookie; **Remember me** keeps it for 30 days, otherwise it ends when the browser closes.
+http://localhost:5180 asks you to log in, then shows your **boards** as a mood-board mosaic: each with a cover collage of up to 4 product pictures, its name, description, item count and when it last changed. **New board** creates one. Open a board to see its items; items saved before boards (or without one) are under **Not on a board**. On a board: filter by product type, edit (name, type, brand, price, currency, shop link) or delete. **Export to Excel** downloads every item. Edits are checked in the browser first and only the changed fields are sent; the API checks them again. Shop links are shown only if they are `https://`. You stay logged in with a session cookie; **Remember me** keeps it for 30 days, otherwise it ends when the browser closes.
 
 ## Tests
 
@@ -107,6 +107,7 @@ What's in place, and how each part is tested. Attacks tried by hand, and what th
 | Image bombs and huge uploads | 5 MB cap, read at most 1 byte past it. Pixel count checked from the header before decoding. Only PNG, JPEG and WebP by content. Re-encoded to JPEG, which drops hidden data and GPS metadata. | `test_images.py` |
 | Formulas in the Excel export | Text is always written as text, so `=HYPERLINK(...)` in an item name can't run. | `test_export.py` |
 | Links to scripts (`javascript:`) | The web app only renders `https://` links; the API validates shop links. | `App.test.tsx` |
+| The server is tricked into fetching internal addresses (SSRF) through a product photo link | Photos are downloaded only from the shops' image servers (an allow-list), over https on port 443, with no `user:password@`. Every address the name resolves to must be public (no localhost, private networks, link-local or the cloud metadata address). Redirects are followed by hand, at most 3, each checked again. 10 s timeout, 5 MB cap read in pieces, image content types only, then re-encoded. Known gap: the name is resolved again when connecting (DNS rebinding), which only matters if an allowed shop's DNS were hijacked. | `test_safe_fetch.py` |
 | Pages reached through the reel-link reader | TikTok/Instagram allow-list, no redirects followed, size and time limits. | `test_links.py`, `test_fetch.py` |
 
 Limits are set in `.env` (`IDENTIFY_PER_MINUTE`, `IDENTIFY_PER_DAY`, `IDENTIFY_ALL_USERS_PER_DAY`).
@@ -126,12 +127,18 @@ All routes except `/health`, `/auth/signup` and `/auth/login` need a session: th
 | POST | `/auth/login` | `email`, `password`, `remember`, `client` (`web` sets a cookie; `extension` returns a `token`) |
 | POST | `/auth/logout` | End this session on the server |
 | GET | `/auth/me` | The logged-in account's email |
+| GET | `/boards` | Your boards, most recently updated first, with item count and up to 4 cover item ids |
+| POST | `/boards` | Create a board: `name` (1-80), optional `description` (up to 300) |
+| GET / PATCH / DELETE | `/boards/{id}` | One board; rename or change its description; delete it (its items are kept, no longer on a board) |
 | POST | `/items` | Save a pasted link (optional title) |
-| POST | `/items/screenshot` | Save an identified item: `image`, `country`, `identification` (JSON from `/identify`), optional `source_url` |
-| GET | `/items?product_type=` | List items, newest first, optional product type filter |
+| POST | `/items/screenshot` | Save an identified item: `image`, `country`, `identification` (JSON from `/identify`), optional `source_url` and `board_id` |
+| GET | `/items?product_type=&board_id=&unsorted=` | List items, newest first. Filter by product type, one board, or `unsorted=true` for items on no board |
 | GET | `/items/{id}` | One item |
-| GET | `/items/{id}/image` | The item's cleaned screenshot (JPEG) |
-| PATCH | `/items/{id}` | Change title, item name, product type, brand, price or shop link (only fields sent) |
+| GET | `/items/{id}/image` | The item's cleaned screenshot (JPEG). Private: used to identify the item and for accuracy tests |
+| POST | `/items/{id}/photo` | `url`: download the shop's product photo (shop image servers only, see Security) |
+| GET | `/items/{id}/photo` | The product photo, re-encoded by us |
+| GET | `/items/{id}/picture` | What boards show: the photo if there is one, otherwise the screenshot |
+| PATCH | `/items/{id}` | Change title, item name, product type, brand, price, shop link or board (only fields sent) |
 | DELETE | `/items/{id}` | Delete an item |
 | GET | `/items/export` | Excel download: sheet "Items" grouped by product type with a subtotal per currency, sheet "Totals" per type and per currency. Currencies are never added together. Text is always stored as text, so a name like `=HYPERLINK(...)` can't become a formula. |
 | POST | `/identify` | Upload a screenshot (`image`) and `country` (MY/SG): returns what the product is, plus Shopee/Lazada/IKEA search links. Limited per user (429 with `Retry-After`); the same screenshot again is answered from the cache, free. |
