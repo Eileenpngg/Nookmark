@@ -41,7 +41,7 @@ class BoardRead(BaseModel):
     name: str
     description: str | None
     item_count: int
-    # Up to 4 items to show as the board's cover collage, newest first.
+    # Up to 4 items with a shop photo, for the board's cover collage, newest first.
     cover_item_ids: list[int]
     created_at: datetime
     updated_at: datetime

@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.auth import CurrentUser
@@ -34,7 +34,7 @@ def touch(db: Session, *board_ids: int | None) -> None:
 def to_read(db: Session, board: Board, item_count: int) -> BoardRead:
     covers = db.scalars(
         select(Item.id)
-        .where(Item.board_id == board.id, or_(Item.has_photo, Item.has_image))
+        .where(Item.board_id == board.id, Item.has_photo)  # shop photos only, never screenshots
         .order_by(Item.created_at.desc(), Item.id.desc())
         .limit(COVER_SIZE)
     ).all()

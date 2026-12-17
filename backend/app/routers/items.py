@@ -3,7 +3,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
 from pydantic import ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth import CurrentUser
@@ -70,10 +70,23 @@ def create_item_from_screenshot(
     identification: Annotated[str, Form(description="JSON returned by POST /identify")],
     source_url: Annotated[str | None, Form(max_length=2048)] = None,
     board_id: Annotated[int | None, Form()] = None,
+    # From the shop's product page the user picked (read by the extension, never the AI).
+    title: Annotated[str | None, Form()] = None,
+    price: Annotated[str | None, Form()] = None,
+    currency: Annotated[str | None, Form()] = None,
+    shop_url: Annotated[str | None, Form()] = None,
 ) -> ItemRead:
-    """Save an item the user identified in the extension, optionally onto one of their boards."""
+    """Save a product: the screenshot it was identified from (kept private) and, normally, the
+    shop product page the user chose for it. Optionally onto one of their boards."""
     if board_id is not None:
         get_board_or_404(board_id, user, db)
+    sent = {k: v for k, v in {"title": title, "price": price, "currency": currency,
+                              "shop_url": shop_url}.items() if v not in (None, "")}
+    try:
+        shop = ItemUpdate.model_validate(sent)  # same checks as editing an item
+    except ValidationError as err:
+        field = err.errors()[0]["loc"][0]
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Invalid {field}") from err
     try:
         details = Identification.model_validate_json(identification)
     except ValidationError as err:
@@ -97,7 +110,9 @@ def create_item_from_screenshot(
         item_name=details.item_name, product_type=details.product_type,
         colour=details.colour, material=details.material, style=details.style,
         brand=details.brand, search_phrase=details.search_phrases[0],
-        country=country, currency=CURRENCY[country],
+        country=country, currency=shop.currency or CURRENCY[country],
+        title=shop.title, price=shop.price,
+        shop_url=str(shop.shop_url) if shop.shop_url else None,
         image=jpeg, has_image=True,
     )
     db.add(item)
@@ -153,12 +168,6 @@ def get_item_image(item_id: int, user: CurrentUser, db: DB) -> Response:
 def get_item_photo(item_id: int, user: CurrentUser, db: DB) -> Response:
     """The shop's product photo (re-encoded by us, never served straight from the shop)."""
     return _jpeg(item_id, user, db, Item.photo)
-
-
-@router.get("/{item_id}/picture", response_class=Response)
-def get_item_picture(item_id: int, user: CurrentUser, db: DB) -> Response:
-    """What boards show: the shop photo if there is one, otherwise the screenshot."""
-    return _jpeg(item_id, user, db, func.coalesce(Item.photo, Item.image))
 
 
 def _jpeg(item_id: int, user: User, db: Session, column) -> Response:

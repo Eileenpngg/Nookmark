@@ -40,25 +40,31 @@ def test_board_input_is_checked(client, body):
     assert client.post("/boards", json=body).status_code == 422
 
 
-def test_item_count_cover_and_last_updated(client):
+def test_item_count_cover_and_last_updated(client, fake_shop):
     board = new_board(client)
     other = new_board(client, "Bedroom")
     first, second = save_to(client, board["id"]), save_to(client, board["id"])
+    no_photo = save_to(client, board["id"])
+    for item in (first, second):
+        client.post(f"/items/{item['id']}/photo", json={"url": PHOTO})
 
     boards = {b["name"]: b for b in client.get("/boards").json()}
     mine = boards["My Dream Home"]
-    assert mine["item_count"] == 2
-    assert mine["cover_item_ids"] == [second["id"], first["id"]]  # newest first
+    assert mine["item_count"] == 3
+    # Shop photos only, newest first. The item without one isn't shown with its screenshot.
+    assert mine["cover_item_ids"] == [second["id"], first["id"]]
+    assert no_photo["id"] not in mine["cover_item_ids"]
     assert boards["Bedroom"]["item_count"] == 0
     # Adding items made it the most recently updated board.
     assert datetime.fromisoformat(mine["updated_at"]) > datetime.fromisoformat(other["updated_at"])
     assert client.get("/boards").json()[0]["name"] == "My Dream Home"
 
 
-def test_cover_shows_at_most_4(client):
+def test_cover_shows_at_most_4(client, fake_shop):
     board = new_board(client)
     for _ in range(6):
-        save_to(client, board["id"])
+        item = save_to(client, board["id"])
+        client.post(f"/items/{item['id']}/photo", json={"url": PHOTO})
     assert len(client.get(f"/boards/{board['id']}").json()["cover_item_ids"]) == 4
 
 
@@ -180,11 +186,41 @@ def test_cant_set_a_photo_on_someone_elses_item(client, fake_shop):
     assert client.get(f"/items/{item['id']}/photo").status_code == 404
 
 
-def test_picture_is_the_photo_when_there_is_one(client, fake_shop):
-    item = save(client).json()
-    screenshot = client.get(f"/items/{item['id']}/image").content
-    assert client.get(f"/items/{item['id']}/picture").content == screenshot
-    client.post(f"/items/{item['id']}/photo", json={"url": PHOTO})
-    photo = client.get(f"/items/{item['id']}/photo").content
-    assert photo != screenshot
-    assert client.get(f"/items/{item['id']}/picture").content == photo
+
+# --- Saving from the shop's product page -----------------------------------------------------
+
+def save_product(client, **shop):
+    return client.post("/items/screenshot", files={"image": ("s.png", png(), "image/png")},
+                       data={"country": "MY", "identification": json.dumps(IDENTIFIED), **shop})
+
+
+def test_save_with_the_product_page_details(client):
+    board = new_board(client)
+    item = save_product(client, board_id=str(board["id"]), title="FLÅDIS basket, sedge",
+                        price="14.9", currency="SGD",
+                        shop_url="https://www.ikea.com/sg/en/p/fladis-basket-sedge-00317411/")
+    assert item.status_code == 201
+    body = item.json()
+    assert (body["title"], body["price"], body["currency"]) == ("FLÅDIS basket, sedge", "14.90", "SGD")
+    assert body["shop_url"] == "https://www.ikea.com/sg/en/p/fladis-basket-sedge-00317411/"
+    assert body["item_name"] == "seagrass storage basket"  # what the screenshot was identified as
+    assert body["board_id"] == board["id"]
+    assert body["has_image"] is True and body["has_photo"] is False  # photo comes separately
+
+
+def test_currency_defaults_to_the_country(client):
+    assert save_product(client).json()["currency"] == "MYR"
+
+
+@pytest.mark.parametrize(("shop", "detail"), [
+    ({"shop_url": "http://shop.example/p"}, "Invalid shop_url"),
+    ({"shop_url": "javascript:alert(1)"}, "Invalid shop_url"),
+    ({"price": "-1"}, "Invalid price"),
+    ({"price": "cheap"}, "Invalid price"),
+    ({"currency": "dollars"}, "Invalid currency"),
+    ({"title": "x" * 301}, "Invalid title"),
+])
+def test_product_page_details_are_checked(client, shop, detail):
+    response = save_product(client, **shop)
+    assert (response.status_code, response.json()["detail"]) == (422, detail)
+    assert client.get("/items").json() == []  # nothing half-saved

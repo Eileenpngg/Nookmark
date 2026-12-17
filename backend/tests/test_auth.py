@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, inspect, select, text
+from sqlalchemy import create_engine, func, inspect, select, text
 from sqlalchemy.pool import StaticPool
 
 from app.auth import COOKIE, hash_token
@@ -201,7 +201,7 @@ PROTECTED = [
     ("GET", "/items"), ("POST", "/items"), ("POST", "/items/screenshot"),
     ("GET", "/items/export"), ("GET", "/items/1"), ("GET", "/items/1/image"),
     ("PATCH", "/items/1"), ("DELETE", "/items/1"), ("POST", "/identify"),
-    ("GET", "/items/1/photo"), ("POST", "/items/1/photo"), ("GET", "/items/1/picture"),
+    ("GET", "/items/1/photo"), ("POST", "/items/1/photo"),
     ("GET", "/boards"), ("POST", "/boards"), ("GET", "/boards/1"),
     ("PATCH", "/boards/1"), ("DELETE", "/boards/1"),
 ]
@@ -331,3 +331,15 @@ def test_database_from_the_access_token_version_is_upgraded():
         assert conn.execute(text("SELECT count(*) FROM users")).scalar() == 0
         # The item is kept, waiting for claim-unowned.
         assert conn.execute(text("SELECT item_name, user_id FROM items")).one() == ("lamp", None)
+
+
+@pytest.mark.parametrize(("answer", "left"), [("y", 0), ("n", 2), ("", 2)])
+def test_delete_unowned_asks_first(client, capsys, answer, left):
+    mine = save(client).json()
+    with SessionLocal() as db:
+        db.add_all([Item(item_name="old lamp"), Item(item_name="old rug")])
+        db.commit()
+    assert main(["delete-unowned"], confirm=lambda _: answer) == 0
+    with SessionLocal() as db:
+        assert db.scalar(select(func.count()).select_from(Item).where(Item.user_id.is_(None))) == left
+        assert db.get(Item, mine["id"]) is not None  # owned items are never touched
