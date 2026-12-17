@@ -1,7 +1,7 @@
 from collections.abc import Iterator
 from pathlib import Path
 
-from sqlalchemy import create_engine
+from sqlalchemy import Engine, create_engine, inspect, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -26,6 +26,20 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False)
 
 class Base(DeclarativeBase):
     """Parent class for all database models (added in later phases)."""
+
+
+def create_tables(bind: Engine = engine) -> None:
+    """Create missing tables, and add columns that older databases don't have yet.
+
+    create_all never changes a table that exists, so columns added later are added here.
+    Swap for Alembic migrations before moving to PostgreSQL.
+    """
+    Base.metadata.create_all(bind)
+    columns = {c["name"] for c in inspect(bind).get_columns("items")}
+    if "user_id" not in columns:
+        with bind.begin() as conn:
+            conn.execute(text("ALTER TABLE items ADD COLUMN user_id INTEGER REFERENCES users (id)"))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_items_user_id ON items (user_id)"))
 
 
 def get_db() -> Iterator[Session]:

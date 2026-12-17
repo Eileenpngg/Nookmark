@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Nookmark options</title>
+  <style>
+    body { font: 14px system-ui, sans-serif; margin: 1rem; min-width: 22rem; }
+    label { display: block; font-weight: 600; margin-bottom: 0.3rem; }
+    input { width: 100%; box-sizing: border-box; padding: 0.4rem; font: inherit; }
+    p { color: #6b6762; font-size: 12px; }
+    #status { color: #1e6b35; min-height: 1.2em; }
+  </style>
+</head>
+<body>
+  <form id="form">
+    <label for="token">Access token</label>
+    <input id="token" type="password" autocomplete="off" placeholder="nm_…">
+    <p>Get one with <code>docker compose exec backend python -m app.users create your-name</code>.
+      It is kept in this browser only and sent to your Nookmark server, nowhere else.</p>
+    <button type="submit">Save</button>
+    <button type="button" id="clear">Remove</button>
+    <p id="status" role="status"></p>
+  </form>
+  <script src="options.js"></script>
+</body>
+</html>

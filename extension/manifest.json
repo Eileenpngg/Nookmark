@@ -6,6 +6,10 @@
   "action": {
     "default_title": "Nookmark: select an item"
   },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": false
+  },
   "background": {
     "service_worker": "background.js"
   },

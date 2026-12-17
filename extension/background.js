@@ -2,6 +2,7 @@
 // The page script never gets the API address or makes network calls itself.
 
 const API_URL = "http://localhost:8100";
+const NO_TOKEN = "Add your access token first: right-click the Nookmark icon → Options.";
 
 // Clicking the toolbar icon grants activeTab for this tab, then we inject the selector.
 chrome.action.onClicked.addListener(async (tab) => {
@@ -76,15 +77,20 @@ function post(path, form) {
 
 // Call the backend. A plain object body is sent as JSON, FormData as a form.
 // Always resolves to { ok, result } or { ok: false, error }.
+// The token is only ever read here, in the service worker, never by the page script.
 async function request(method, path, body) {
-  const options = { method };
+  const { token } = await chrome.storage.local.get("token");
+  if (!token) return { ok: false, error: NO_TOKEN };
+
+  const options = { method, headers: { Authorization: `Bearer ${token}` } };
   if (body instanceof FormData) options.body = body;
   else if (body !== undefined) {
     options.body = JSON.stringify(body);
-    options.headers = { "Content-Type": "application/json" };
+    options.headers["Content-Type"] = "application/json";
   }
   try {
     const response = await fetch(`${API_URL}${path}`, options);
+    if (response.status === 401) return { ok: false, error: `Token not accepted. ${NO_TOKEN}` };
     const data = await response.json().catch(() => ({}));
     if (response.ok) return { ok: true, result: data };
 

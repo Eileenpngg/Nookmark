@@ -1,11 +1,27 @@
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from sqlalchemy import Boolean, DateTime, Enum, LargeBinary, Numeric, String
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, LargeBinary, Numeric, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
 from app.enums import Country, ProductType
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+class User(Base):
+    """Someone who can use the API. They prove who they are with a secret access token."""
+
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(60), unique=True)
+    # Only a hash of the token is stored, so a copy of the database can't be used to log in.
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
 class Item(Base):
@@ -14,6 +30,8 @@ class Item(Base):
     __tablename__ = "items"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    # Whose item it is. Empty only for items saved before accounts existed (see app.users).
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True)
 
     # Where the item was seen (the reel's page). Optional.
     url: Mapped[str | None] = mapped_column(String(2048))
@@ -41,6 +59,4 @@ class Item(Base):
     image: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
     has_image: Mapped[bool] = mapped_column(Boolean, default=False)
 
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=lambda: datetime.now(UTC)
-    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

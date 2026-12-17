@@ -24,18 +24,29 @@ docker compose up --build
 
 Code changes reload automatically: `backend/app` and `frontend/src` are mounted into the containers.
 
+### Get an access token
+
+Every API call except `/health` needs a token. There is no sign-up page: whoever runs the server creates users.
+
+```bash
+docker compose exec backend python -m app.users create your-name --claim-unowned
+```
+
+It prints the token once (it starts with `nm_`). Paste it into the web app and the extension's Options. `--claim-unowned` gives you items saved before accounts existed. Lost it? `python -m app.users new-token your-name` replaces it and the old one stops working.
+
 ## Chrome extension
 
 1. Start the backend (`docker compose up`).
 2. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, pick the `extension/` folder.
-3. On any page with a reel, click the Nookmark icon, drag a box around an item, pick your country, then **Confirm**, then **Save**.
-4. Open a shop link, go to the product you want, click the Nookmark icon again: it reads the product's name, price and currency from the page (standard product data, meta tags or microdata) and attaches them to a saved item. If the page has no readable price, you type it. Prices come from the shop page or from you, never from the AI. A page with several marked-up prices (search or category results) is not treated as a product page, so you get the selection box there. Lazada puts no price in its product data, so on Lazada product pages the sale price is read from the page itself (not the crossed-out original price or "you may also like" prices); the currency comes from the site (`.sg` = SGD, `.com.my` = MYR).
+3. Right-click the Nookmark icon → **Options**, paste your access token, **Save**.
+4. On any page with a reel, click the Nookmark icon, drag a box around an item, pick your country, then **Confirm**, then **Save**.
+5. Open a shop link, go to the product you want, click the Nookmark icon again: it reads the product's name, price and currency from the page (standard product data, meta tags or microdata) and attaches them to a saved item. If the page has no readable price, you type it. Prices come from the shop page or from you, never from the AI. A page with several marked-up prices (search or category results) is not treated as a product page, so you get the selection box there. Lazada puts no price in its product data, so on Lazada product pages the sale price is read from the page itself (not the crossed-out original price or "you may also like" prices); the currency comes from the site (`.sg` = SGD, `.com.my` = MYR).
+
+Permissions: `activeTab` (screenshot only the tab you clicked the icon on, only after you click), `scripting` (show the selector), `storage` (remember your country and token), and network access to `http://localhost:8100` only. The token is read only by the extension's service worker, never by the pages you visit. The screenshot is cropped in your browser and sent only after you press Confirm.
 
 ## Web app
 
-http://localhost:5180 lists your saved items with their screenshot, type, brand, price and shop link. Filter by product type, edit (name, type, brand, price, currency, shop link) or delete. **Export to Excel** downloads every item (not just the filtered ones). Edits are checked in the browser first and only the changed fields are sent; the API checks them again. Shop links are shown only if they are `https://`.
-
-Permissions: `activeTab` (screenshot only the tab you clicked the icon on, only after you click), `scripting` (show the selector), `storage` (remember your country), and network access to `http://localhost:8100` only. The screenshot is cropped in your browser and sent only after you press Confirm.
+http://localhost:5180 asks for your access token, then lists your saved items with their screenshot, type, brand, price and shop link. Filter by product type, edit (name, type, brand, price, currency, shop link) or delete. **Export to Excel** downloads every item (not just the filtered ones). Edits are checked in the browser first and only the changed fields are sent; the API checks them again. Shop links are shown only if they are `https://`. Screenshots and the Excel file are fetched with the token (a plain `<img>` or link can't send it). The token is kept in the browser's localStorage so a reload doesn't sign you out; a rejected token is forgotten and you're asked again.
 
 ## Tests
 
@@ -57,7 +68,7 @@ docker compose run --rm --no-deps frontend npm test
 How often identify gets the product right, measured on real screenshots with answers labelled by hand.
 
 1. Save items with the Chrome extension as usual (attach the shop link if you find the exact product).
-2. `cd backend && uv run python -m accuracy.collect`: copies their screenshots into `backend/accuracy/images/` and adds rows to `backend/accuracy/cases.csv`. The answer columns stay empty, so labels aren't copied from the model.
+2. `cd backend && NOOKMARK_TOKEN=nm_... uv run python -m accuracy.collect`: copies their screenshots into `backend/accuracy/images/` and adds rows to `backend/accuracy/cases.csv`. The answer columns stay empty, so labels aren't copied from the model.
 3. Fill in each row: `true_type`, `must_words` (words a search phrase must contain to find the item: `;` = and, `|` = or, e.g. `basket; seagrass|rattan`), `true_brand` (`none` if no brand is visible).
 4. `uv run python -m accuracy.run --label baseline`: runs the real model on every labelled screenshot (about 3 a minute on Groq's free tier; it waits when asked) and writes `backend/accuracy/runs/<date>-<label>.json` (summary) and `.csv` (each image).
 
@@ -84,9 +95,11 @@ Copy `.env.example` to `.env` for local settings. `.env` is git-ignored; never c
 
 ## API
 
+All routes except `/health` need `Authorization: Bearer <token>`; without a valid one they return 401. You only ever see your own items: someone else's item id gives 404, the same as an id that doesn't exist.
+
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/health` | API and database are up |
+| GET | `/health` | API and database are up (no token needed) |
 | POST | `/items` | Save a pasted link (optional title) |
 | POST | `/items/screenshot` | Save an identified item: `image`, `country`, `identification` (JSON from `/identify`), optional `source_url` |
 | GET | `/items?product_type=` | List items, newest first, optional product type filter |

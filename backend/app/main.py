@@ -9,14 +9,13 @@ from sqlalchemy.orm import Session
 
 from app import models  # noqa: F401  (registers tables on Base before create_all)
 from app.config import settings
-from app.db import Base, engine, get_db
+from app.db import create_tables, get_db
 from app.routers import identify, items
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    # Create missing tables on startup. Swap for Alembic migrations before PostgreSQL.
-    Base.metadata.create_all(engine)
+    create_tables()
     yield
 
 
@@ -30,8 +29,8 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 app.include_router(items.router)

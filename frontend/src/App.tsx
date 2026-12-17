@@ -1,13 +1,30 @@
-import { useEffect, useState } from 'react'
-import { exportUrl, listItems, PRODUCT_TYPES, type Item, type ProductType } from './api'
+import { useEffect, useState, type FormEvent } from 'react'
+import {
+  clearToken, downloadExport, getToken, listItems, NotSignedIn, PRODUCT_TYPES, setToken,
+  type Item, type ProductType,
+} from './api'
 import { ItemCard } from './ItemCard'
 
 function App() {
+  const [signedIn, setSignedIn] = useState(() => getToken() !== null)
+  const [signInMessage, setSignInMessage] = useState<string | null>(null)
   const [items, setItems] = useState<Item[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [filter, setFilter] = useState<ProductType | ''>('')
 
+  // Any call that comes back 401 lands here: forget the token and ask again.
+  function handleError(err: Error) {
+    if (err instanceof NotSignedIn) {
+      clearToken()
+      setSignedIn(false)
+      setSignInMessage(err.message)
+    } else {
+      setError(err.message)
+    }
+  }
+
   useEffect(() => {
+    if (!signedIn) return
     let current = true
     listItems(filter || undefined)
       .then((list) => {
@@ -16,14 +33,28 @@ function App() {
         setError(null)
       })
       .catch((err: Error) => {
-        if (current) setError(err.message)
+        if (current) handleError(err)
       })
     return () => { current = false }
-  }, [filter])
+  }, [filter, signedIn])
+
+  if (!signedIn) {
+    return (
+      <main>
+        <header><h1>Nookmark</h1></header>
+        <SignIn message={signInMessage} onDone={() => { setItems(null); setSignedIn(true) }} />
+      </main>
+    )
+  }
 
   const replace = (updated: Item) =>
     setItems((list) => list?.map((i) => (i.id === updated.id ? updated : i)) ?? null)
   const remove = (id: number) => setItems((list) => list?.filter((i) => i.id !== id) ?? null)
+  const signOut = () => {
+    clearToken()
+    setSignInMessage(null)
+    setSignedIn(false)
+  }
 
   return (
     <main>
@@ -39,7 +70,10 @@ function App() {
             </select>
           </div>
           {/* Always exports every item, whatever the filter shows. */}
-          <a className="button" href={exportUrl}>Export to Excel</a>
+          <button type="button" className="button" onClick={() => downloadExport().catch(handleError)}>
+            Export to Excel
+          </button>
+          <button type="button" onClick={signOut}>Sign out</button>
         </div>
       </header>
 
@@ -56,6 +90,30 @@ function App() {
         ))}
       </section>
     </main>
+  )
+}
+
+function SignIn({ message, onDone }: { message: string | null; onDone: () => void }) {
+  const [token, setValue] = useState('')
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    if (!token.trim()) return
+    setToken(token)
+    onDone()
+  }
+
+  return (
+    <form className="sign-in" onSubmit={submit}>
+      {message && <p role="alert" className="error">{message}</p>}
+      <label htmlFor="token">Access token</label>
+      <input id="token" type="password" autoComplete="off" value={token}
+        onChange={(e) => setValue(e.target.value)} placeholder="nm_…" />
+      <p className="hint">
+        Get one with <code>docker compose exec backend python -m app.users create your-name</code>
+      </p>
+      <button type="submit">Sign in</button>
+    </form>
   )
 }
 

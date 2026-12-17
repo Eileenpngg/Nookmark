@@ -1,7 +1,7 @@
 """Copy the screenshots of your saved items into the test set.
 
     cd backend
-    uv run python -m accuracy.collect
+    NOOKMARK_TOKEN=nm_... uv run python -m accuracy.collect
 
 Downloads each saved item's screenshot from the running API into accuracy/images/ and adds
 a row to accuracy/cases.csv. The answer columns are left empty on purpose: you fill them in
@@ -12,6 +12,8 @@ in the test set are skipped.
 
 import argparse
 import csv
+import os
+import sys
 from pathlib import Path
 
 import httpx2
@@ -54,7 +56,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--api", default="http://localhost:8100")
     args = parser.parse_args()
-    with httpx2.Client(timeout=30) as client:
+    # From the environment, not a flag, so the token doesn't land in your shell history.
+    token = os.environ.get("NOOKMARK_TOKEN")
+    if not token:
+        sys.exit("Set NOOKMARK_TOKEN to your access token (python -m app.users create ...).")
+    with httpx2.Client(timeout=30, headers={"Authorization": f"Bearer {token}"}) as client:
         added = collect(args.api, HERE / "images", HERE / "cases.csv", client)
     print(f"Added {added} screenshot(s). Now fill in true_type, must_words and true_brand "
           f"in {HERE / 'cases.csv'}.")

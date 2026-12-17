@@ -1,13 +1,15 @@
 from typing import Annotated
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from pydantic import BaseModel
 
+from app.auth import current_user
 from app.images import MAX_UPLOAD_BYTES, InvalidImage, prepare_image
 from app.search_links import Country, build_search_links
 from app.vision import Identification, RateLimited, VisionError, identify
 
-router = APIRouter(tags=["identify"])
+# Each call costs money (a vision model call), so only signed-in users may make one.
+router = APIRouter(tags=["identify"], dependencies=[Depends(current_user)])
 
 
 class SearchLink(BaseModel):

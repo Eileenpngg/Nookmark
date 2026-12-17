@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
@@ -6,8 +6,9 @@ import type { Item } from './api'
 import { basket, lamp } from './testData'
 
 // A fake backend: answers the calls the web app makes, and records them.
+const TOKEN = 'nm_test-token'
 let items: Item[]
-let calls: { method: string; path: string; body?: unknown }[]
+let calls: { method: string; path: string; body?: unknown; auth: string | null }[]
 
 function json(data: unknown, status = 200) {
   return new Response(status === 204 ? null : JSON.stringify(data), {
@@ -18,12 +19,25 @@ function json(data: unknown, status = 200) {
 beforeEach(() => {
   items = [lamp, basket]
   calls = []
+  localStorage.setItem('nookmark-token', TOKEN)
+  // jsdom has no blob: URLs.
+  URL.createObjectURL = vi.fn(() => 'blob:fake')
+  URL.revokeObjectURL = vi.fn()
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const { pathname, searchParams } = new URL(url)
     const method = init?.method ?? 'GET'
     const body = init?.body ? JSON.parse(String(init.body)) : undefined
-    calls.push({ method, path: pathname + (searchParams.size ? `?${searchParams}` : ''), body })
+    const auth = new Headers(init?.headers).get('Authorization')
+    calls.push({ method, path: pathname + (searchParams.size ? `?${searchParams}` : ''), body, auth })
+    if (auth !== `Bearer ${TOKEN}`) return json({ detail: 'Missing or invalid access token' }, 401)
     const id = Number(pathname.split('/')[2])
+    // Plain text bodies: jsdom's Blob can't be put in Node's Response.
+    if (pathname.endsWith('/image')) return new Response('jpeg')
+    if (pathname === '/items/export') {
+      return new Response('xlsx', {
+        headers: { 'Content-Disposition': 'attachment; filename="nookmark-2026-12-17.xlsx"' },
+      })
+    }
     if (method === 'GET') {
       const type = searchParams.get('product_type')
       return json(type ? items.filter((i) => i.product_type === type) : items)
@@ -41,6 +55,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  localStorage.clear()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -73,11 +88,23 @@ describe('item list', () => {
     expect(calls.at(-1)?.path).toBe('/items?product_type=storage')
   })
 
-  it('links to the Excel export', async () => {
+  it('downloads the Excel export with the token', async () => {
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
     render(<App />)
-    const link = screen.getByRole('link', { name: 'Export to Excel' })
-    expect(link.getAttribute('href')).toBe('http://localhost:8100/items/export')
-    await screen.findByRole('article', { name: 'Rattan Floor Lamp' }) // let loading finish
+    await screen.findByRole('article', { name: 'Rattan Floor Lamp' })
+    await userEvent.click(screen.getByRole('button', { name: 'Export to Excel' }))
+
+    expect(calls.at(-1)).toMatchObject({ path: '/items/export', auth: `Bearer ${TOKEN}` })
+    const link = click.mock.contexts[0] as HTMLAnchorElement
+    expect(link.download).toBe('nookmark-2026-12-17.xlsx')
+    expect(link.href).toBe('blob:fake')
+  })
+
+  it('loads screenshots with the token', async () => {
+    render(<App />)
+    const basketCard = await screen.findByRole('article', { name: 'Seagrass Basket' })
+    await waitFor(() => expect(basketCard.querySelector('img')?.getAttribute('src')).toBe('blob:fake'))
+    expect(calls.find((c) => c.path === '/items/1/image')?.auth).toBe(`Bearer ${TOKEN}`)
   })
 
   it('says so when there are no items', async () => {
@@ -95,7 +122,7 @@ describe('editing', () => {
     await userEvent.type(within(basketCard).getByLabelText('Price'), '14.9')
     await userEvent.click(within(basketCard).getByRole('button', { name: 'Save' }))
 
-    expect(calls.at(-1)).toEqual({ method: 'PATCH', path: '/items/1', body: { price: '14.90' } })
+    expect(calls.at(-1)).toMatchObject({ method: 'PATCH', path: '/items/1', body: { price: '14.90' } })
     expect(await within(card('Seagrass Basket')).findByText('SGD 14.90')).toBeTruthy()
   })
 
@@ -130,7 +157,7 @@ describe('deleting', () => {
     const basketCard = await screen.findByRole('article', { name: 'Seagrass Basket' })
     await userEvent.click(within(basketCard).getByRole('button', { name: 'Delete' }))
 
-    expect(calls.at(-1)).toEqual({ method: 'DELETE', path: '/items/1', body: undefined })
+    expect(calls.at(-1)).toMatchObject({ method: 'DELETE', path: '/items/1' })
     expect(screen.queryByRole('article', { name: 'Seagrass Basket' })).toBeNull()
   })
 
@@ -142,5 +169,41 @@ describe('deleting', () => {
 
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
     expect(card('Seagrass Basket')).toBeTruthy()
+  })
+})
+
+describe('signing in', () => {
+  it('asks for a token and calls nothing without one', async () => {
+    localStorage.clear()
+    render(<App />)
+    expect(screen.getByLabelText('Access token')).toBeTruthy()
+    expect(calls).toEqual([])
+  })
+
+  it('sends the pasted token with every call', async () => {
+    localStorage.clear()
+    render(<App />)
+    await userEvent.type(screen.getByLabelText('Access token'), `  ${TOKEN} `)
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+
+    await screen.findByRole('article', { name: 'Rattan Floor Lamp' })
+    expect(calls[0]).toMatchObject({ path: '/items', auth: `Bearer ${TOKEN}` })
+    expect(localStorage.getItem('nookmark-token')).toBe(TOKEN) // spaces trimmed
+  })
+
+  it('asks again when the token is rejected, and forgets it', async () => {
+    localStorage.setItem('nookmark-token', 'nm_revoked')
+    render(<App />)
+    expect((await screen.findByRole('alert')).textContent).toBe('That access token was not accepted')
+    expect(screen.getByLabelText('Access token')).toBeTruthy()
+    expect(localStorage.getItem('nookmark-token')).toBeNull()
+  })
+
+  it('signs out', async () => {
+    render(<App />)
+    await screen.findByRole('article', { name: 'Rattan Floor Lamp' })
+    await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    expect(screen.getByLabelText('Access token')).toBeTruthy()
+    expect(localStorage.getItem('nookmark-token')).toBeNull()
   })
 })
