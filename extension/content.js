@@ -1,6 +1,8 @@
 // Injected into the current tab when the user clicks the Nookmark icon.
-// Flow: drag a box → screenshot + crop (stays on this computer) → preview → Confirm → results.
-// Nothing leaves the browser until the user presses Confirm.
+// On a reel: drag a box → screenshot + crop (stays on this computer) → preview → Confirm →
+// what the item is, with shop search links. Nothing leaves the browser until Confirm.
+// On a shop's product page: save that product (its photo, price and link) for the item you
+// found, onto a board. Items are only ever saved from a product page, never from a screenshot.
 (() => {
   // Clicking the icon again closes the selector.
   if (window.__nookmark) {
@@ -150,44 +152,24 @@
     panel.replaceChildren(el("p", { className: "muted" }, "Identifying…"));
     const reply = await chrome.runtime.sendMessage({ type: "identify", imageDataUrl, country });
     if (!reply?.ok) return showError(reply?.error || "Something went wrong");
-    showResult(reply.result, imageDataUrl, country);
+    // Remembered by the service worker (not this page) until you save it from a product page.
+    await chrome.runtime.sendMessage({ type: "rememberFind", imageDataUrl, country, identification: reply.result.identification });
+    showResult(reply.result);
   }
 
-  async function saveItem(button, imageDataUrl, country, identification, boardSelect) {
-    button.disabled = true;
-    button.textContent = "Saving…";
-    const boardId = /^\d+$/.test(boardSelect.value) ? Number(boardSelect.value) : null;
-    if (boardId) await chrome.storage.local.set({ boardId }); // offered first next time
-    const reply = await chrome.runtime.sendMessage({ type: "save", imageDataUrl, country, identification, boardId });
-    if (!reply?.ok) {
-      button.disabled = false;
-      button.textContent = "Save";
-      return showError(reply?.error || "Couldn't save");
-    }
-    button.textContent = "Saved ✓";
-  }
-
-  function showResult({ identification: item, search_links: links }, imageDataUrl, country) {
+  function showResult({ identification: item, search_links: links }) {
     const details = [item.colour, item.material, item.style].filter(Boolean).join(" · ");
-    const boardSelect = el("select", {}, el("option", { value: "" }, "No board"));
-    const newBoardRow = el("div", { className: "row" });
-    newBoardRow.style.display = "none";
-    loadBoards(boardSelect, newBoardRow);
     panel.replaceChildren(
       el("div", { className: "name" }, item.item_name),
       el("div", { className: "muted" }, `${item.product_type}${item.brand ? ` · ${item.brand}` : ""}`),
       el("div", {}, details),
       item.found ? "" : el("p", { className: "error" }, "Not sure this is a product. Try a tighter box."),
-      el("p", {}, "Search for it:"),
+      el("p", {}, "Find it in a shop:"),
       el("div", { className: "row" }, ...links.filter(isSafeLink).map((l) =>
         el("a", { href: l.url, target: "_blank", rel: "noopener noreferrer" }, l.shop))),
-      el("label", {}, "Save to board", boardSelect),
-      newBoardRow,
+      el("p", { className: "muted" },
+        "Open the product you want, then click Nookmark on its page to save it with the shop's photo and price."),
       el("div", { className: "row" },
-        el("button", {
-          className: "primary",
-          onclick: (e) => saveItem(e.currentTarget, imageDataUrl, country, item, boardSelect),
-        }, "Save"),
         el("button", { onclick: reselect }, "Select another"),
         el("button", { onclick: close }, "Done"),
       ),
@@ -352,61 +334,84 @@
     return Number.isFinite(number) && number >= 0 ? number : null;
   }
 
-  async function showAttach(product) {
+  // On a product page: save it for the item you found in a reel.
+  async function showProduct(product) {
     layer.style.display = "none";
     hint.style.display = "none";
-    panel.replaceChildren(el("p", { className: "muted" }, "Loading your items…"));
+    panel.replaceChildren(el("p", { className: "muted" }, "Loading…"));
     panel.style.display = "block";
-
-    const reply = await chrome.runtime.sendMessage({ type: "listItems" });
-    if (!reply?.ok) return showError(reply?.error || "Couldn't load your items");
-    // Newest first; items still missing a shop link come first.
-    const items = reply.result.filter((i) => i.item_name).sort((a, b) => !!a.shop_url - !!b.shop_url).slice(0, 20);
-    if (!items.length) {
-      panel.replaceChildren(
-        el("p", {}, "No saved items yet. Box an item in a reel first, then come back to attach a shop."),
-        el("div", { className: "row" }, el("button", { onclick: startSelect }, "Select an item on screen"),
-          el("button", { onclick: close }, "Cancel")),
-      );
-      return;
-    }
-
-    const select = el("select", {}, ...items.map((i) =>
-      el("option", { value: String(i.id) }, `${i.item_name}${i.shop_url ? " (has a shop)" : ""}`)));
-    const price = el("input", { type: "number", min: "0", step: "0.01", value: product.price ?? "", placeholder: "Type the price" });
-    const currency = el("input", { value: product.currency || items[0].currency || "", maxLength: 3, placeholder: "SGD" });
+    const reply = await chrome.runtime.sendMessage({ type: "getFind" });
+    if (reply?.find) return showSaveProduct(product, reply.find);
     panel.replaceChildren(
       el("div", { className: "name" }, product.title),
-      el("label", {}, "Attach to", select),
-      el("label", {}, product.price == null ? "Price (not found on page: type it)" : "Price (from this page)", price),
-      el("label", {}, "Currency", currency),
+      el("p", {}, "No recent find. Box the item in a reel first, then come back to this page to save it."),
       el("div", { className: "row" },
-        el("button", { className: "primary", onclick: (e) => attach(e.currentTarget, select.value, product, price.value, currency.value) }, "Attach"),
-        el("button", { onclick: startSelect }, "Select on screen instead"),
+        el("button", { onclick: startSelect }, "Select an item on this page"),
+        el("button", { onclick: close }, "Cancel")),
+    );
+  }
+
+  function priceInputs(product, fallbackCurrency) {
+    return {
+      price: el("input", { type: "number", min: "0", step: "0.01", value: product.price ?? "", placeholder: "Type the price" }),
+      currency: el("input", { value: product.currency || fallbackCurrency || "", maxLength: 3, placeholder: "SGD" }),
+    };
+  }
+
+  // Checks the price and currency the user can edit. Returns null (and says why) if they're wrong.
+  function readPrice(inputs) {
+    const price = parsePrice(inputs.price.value);
+    const currency = inputs.currency.value.trim().toUpperCase();
+    if (price === null) return alertInPanel("Enter a price (numbers only)."), null;
+    if (!/^[A-Z]{3}$/.test(currency)) return alertInPanel("Currency must be 3 letters, like SGD or MYR."), null;
+    return { price: price.toFixed(2), currency };
+  }
+
+  function showSaveProduct(product, find) {
+    const inputs = priceInputs(product, find.country === "MY" ? "MYR" : "SGD");
+    const boardSelect = el("select", {}, el("option", { value: "" }, "No board"));
+    const newBoardRow = el("div", { className: "row" });
+    newBoardRow.style.display = "none";
+    loadBoards(boardSelect, newBoardRow);
+    const minutes = Math.max(1, Math.round((Date.now() - find.at) / 60000));
+    panel.replaceChildren(
+      product.image ? el("img", { src: product.image, alt: "" }) : "",
+      el("div", { className: "name" }, product.title),
+      el("p", { className: "muted" },
+        `For the ${find.identification.item_name} you selected ${minutes} min ago`),
+      el("label", {}, product.price == null ? "Price (not found on page: type it)" : "Price (from this page)", inputs.price),
+      el("label", {}, "Currency", inputs.currency),
+      el("label", {}, "Save to board", boardSelect),
+      newBoardRow,
+      el("div", { className: "row" },
+        el("button", { className: "primary", onclick: (e) => saveProduct(e.currentTarget, product, inputs, boardSelect) }, "Save"),
         el("button", { onclick: close }, "Cancel"),
       ),
     );
   }
 
-  async function attach(button, itemId, product, priceText, currencyText) {
-    const price = parsePrice(priceText);
-    const currency = currencyText.trim().toUpperCase();
-    if (price === null) return alertInPanel("Enter a price (numbers only).");
-    if (!/^[A-Z]{3}$/.test(currency)) return alertInPanel("Currency must be 3 letters, like SGD or MYR.");
+  async function saveProduct(button, product, inputs, boardSelect) {
+    const priced = readPrice(inputs);
+    if (!priced) return;
+    const boardId = /^\d+$/.test(boardSelect.value) ? Number(boardSelect.value) : null;
+    if (boardId) await chrome.storage.local.set({ boardId }); // offered first next time
     button.disabled = true;
-    const changes = { title: product.title, price: price.toFixed(2), currency, shop_url: product.url };
-    const reply = await chrome.runtime.sendMessage({ type: "attach", itemId: Number(itemId), changes });
+    button.textContent = "Saving…";
+    const reply = await chrome.runtime.sendMessage({
+      type: "saveProduct", boardId, photoUrl: product.image,
+      shop: { title: product.title, shop_url: product.url, ...priced },
+    });
     if (!reply?.ok) {
       button.disabled = false;
-      return alertInPanel(reply?.error || "Couldn't attach");
+      button.textContent = "Save";
+      return alertInPanel(reply?.error || "Couldn't save");
     }
-    const done = el("p", {}, `Attached ✓ ${currency} ${price.toFixed(2)}`);
-    const photoNote = el("p", { className: "muted" }, product.image ? "Saving the product photo…" : "No product photo on this page.");
-    panel.replaceChildren(done, photoNote, el("div", { className: "row" }, el("button", { onclick: close }, "Done")));
-    if (product.image) {
-      const photo = await chrome.runtime.sendMessage({ type: "attachPhoto", itemId: Number(itemId), url: product.image });
-      photoNote.textContent = photo?.ok ? "Product photo saved ✓" : `Photo not saved: ${photo?.error || "unknown error"}`;
-    }
+    const board = boardSelect.selectedOptions[0];
+    panel.replaceChildren(
+      el("p", {}, `Saved ✓ ${priced.currency} ${priced.price}${boardId ? ` to ${board.textContent}` : ""}`),
+      el("p", { className: "muted" }, reply.photoError ? `Photo not saved: ${reply.photoError}` : "Product photo saved ✓"),
+      el("div", { className: "row" }, el("button", { onclick: close }, "Done")),
+    );
   }
 
   function alertInPanel(message) {
@@ -426,9 +431,9 @@
   }
   window.__nookmark = { close };
 
-  // On a shop's product page, offer to attach it; anywhere else, start box-selecting.
+  // On a shop's product page, offer to save it; anywhere else, start box-selecting.
   const productOnPage = readProduct();
-  if (productOnPage) showAttach(productOnPage);
+  if (productOnPage) showProduct(productOnPage);
   else startSelect();
 
   // Small DOM helper. Text always goes in as text, never as HTML.

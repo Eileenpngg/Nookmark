@@ -47,11 +47,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
-  if (message.type === "listItems") {
-    request("GET", "/items").then(sendResponse);
-    return true;
-  }
-
   if (message.type === "listBoards") {
     request("GET", "/boards").then(sendResponse);
     return true;
@@ -67,32 +62,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
-  if (message.type === "attachPhoto") {
-    // The backend downloads it, and only from the shops' own image servers.
-    const id = Number(message.itemId);
-    const url = String(message.url ?? "");
-    if (!Number.isInteger(id) || id <= 0 || !url.startsWith("https://")) {
-      sendResponse({ ok: false, error: "No usable photo link" });
-      return false;
-    }
-    request("POST", `/items/${id}/photo`, { url: url.slice(0, 2048) }).then(sendResponse);
+  if (message.type === "rememberFind") {
+    // The reel's address comes from Chrome (sender.tab), not from the page itself.
+    rememberFind({ ...message, sourceUrl: sender.tab.url }).then(sendResponse);
     return true;
   }
 
-  if (message.type === "attach") {
-    const id = Number(message.itemId);
-    if (!Number.isInteger(id) || id <= 0) {
-      sendResponse({ ok: false, error: "Pick an item" });
-      return false;
-    }
-    request("PATCH", `/items/${id}`, message.changes).then(sendResponse);
+  if (message.type === "getFind") {
+    getFind().then((find) => sendResponse({ ok: true, find: find && summary(find) }));
     return true;
   }
 
-  if (message.type === "save") {
-    // The page address comes from Chrome (sender.tab), not from the page itself.
-    save(message.imageDataUrl, message.country, message.identification, sender.tab.url, message.boardId)
-      .then(sendResponse);
+  if (message.type === "saveProduct") {
+    saveProduct(message).then(sendResponse);
     return true;
   }
   return false;
@@ -126,14 +108,57 @@ async function logOut() {
   return { ok: true };
 }
 
-async function save(imageDataUrl, country, identification, sourceUrl, boardId) {
+// The latest find (screenshot + what it is), kept until it's saved from a product page.
+// chrome.storage.session: in memory only, cleared when Chrome closes, and not readable by
+// page scripts. Only the service worker reads it, so a shop's page never gets the screenshot.
+const FIND_MINUTES = 120;
+
+async function rememberFind({ imageDataUrl, country, identification, sourceUrl }) {
+  if (typeof imageDataUrl !== "string" || !imageDataUrl.startsWith("data:image/")) {
+    return { ok: false, error: "No screenshot" };
+  }
+  const source = typeof sourceUrl === "string" && sourceUrl.startsWith("https://") ? sourceUrl.slice(0, 2048) : null;
+  await chrome.storage.session.set({ find: { imageDataUrl, country, identification, sourceUrl: source, at: Date.now() } });
+  return { ok: true };
+}
+
+async function getFind() {
+  const { find } = await chrome.storage.session.get("find");
+  if (!find) return null;
+  if (Date.now() - find.at > FIND_MINUTES * 60_000) {
+    await chrome.storage.session.remove("find");
+    return null;
+  }
+  return find;
+}
+
+// What the product page panel needs: not the screenshot itself.
+const summary = (find) => ({ identification: find.identification, country: find.country, at: find.at });
+
+async function saveProduct({ boardId, photoUrl, shop }) {
+  const find = await getFind();
+  if (!find) return { ok: false, error: "That find has expired. Box the item in the reel again." };
+
   const form = new FormData();
-  form.append("image", await (await fetch(imageDataUrl)).blob(), "screenshot.jpg");
-  form.append("country", country);
-  form.append("identification", JSON.stringify(identification));
-  if (sourceUrl?.startsWith("http")) form.append("source_url", sourceUrl.slice(0, 2048));
+  form.append("image", await (await fetch(find.imageDataUrl)).blob(), "screenshot.jpg");
+  form.append("country", find.country);
+  form.append("identification", JSON.stringify(find.identification));
+  if (find.sourceUrl) form.append("source_url", find.sourceUrl); // the reel it was found in
   if (Number.isInteger(boardId) && boardId > 0) form.append("board_id", String(boardId));
-  return post("/items/screenshot", form);
+  for (const key of ["title", "price", "currency", "shop_url"]) {
+    if (typeof shop?.[key] === "string" && shop[key]) form.append(key, shop[key].slice(0, 2048));
+  }
+  const saved = await post("/items/screenshot", form);
+  if (!saved.ok) return saved;
+  await chrome.storage.session.remove("find"); // saved: don't offer it again
+
+  // The backend downloads the photo, and only from the shops' own image servers.
+  let photoError = "No product photo on this page.";
+  if (typeof photoUrl === "string" && photoUrl.startsWith("https://")) {
+    const photo = await request("POST", `/items/${saved.result.id}/photo`, { url: photoUrl.slice(0, 2048) });
+    photoError = photo.ok ? null : photo.error;
+  }
+  return { ok: true, item: saved.result, photoError };
 }
 
 async function identify(imageDataUrl, country) {
