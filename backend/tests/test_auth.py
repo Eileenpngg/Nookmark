@@ -201,6 +201,9 @@ PROTECTED = [
     ("GET", "/items"), ("POST", "/items"), ("POST", "/items/screenshot"),
     ("GET", "/items/export"), ("GET", "/items/1"), ("GET", "/items/1/image"),
     ("PATCH", "/items/1"), ("DELETE", "/items/1"), ("POST", "/identify"),
+    ("GET", "/items/1/photo"), ("POST", "/items/1/photo"), ("GET", "/items/1/picture"),
+    ("GET", "/boards"), ("POST", "/boards"), ("GET", "/boards/1"),
+    ("PATCH", "/boards/1"), ("DELETE", "/boards/1"),
 ]
 
 

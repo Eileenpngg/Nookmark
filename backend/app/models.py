@@ -50,6 +50,20 @@ class LoginFailure(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
 
 
+class Board(Base):
+    """A vision board: a named collection of items, e.g. "Kitchen Renovation"."""
+
+    __tablename__ = "boards"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    name: Mapped[str] = mapped_column(String(80))
+    description: Mapped[str | None] = mapped_column(String(300))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    # Changes when the board or any item on it changes ("last updated" on the board card).
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 class Item(Base):
     """One saved item: what it is, where it was seen, and (once chosen) where to buy it."""
 
@@ -58,6 +72,8 @@ class Item(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     # Whose item it is. Empty only for items saved before accounts existed (see app.users).
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True)
+    # Which board it's on. Empty = not on a board yet.
+    board_id: Mapped[int | None] = mapped_column(ForeignKey("boards.id"), index=True)
 
     # Where the item was seen (the reel's page). Optional.
     url: Mapped[str | None] = mapped_column(String(2048))
@@ -81,9 +97,15 @@ class Item(Base):
     price: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
     shop_url: Mapped[str | None] = mapped_column(String(2048))
 
-    # The cleaned screenshot. Deferred: only loaded when asked for, so lists stay fast.
+    # The cleaned screenshot. Private: used to identify the item and for accuracy tests.
+    # Deferred: only loaded when asked for, so lists stay fast.
     image: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
     has_image: Mapped[bool] = mapped_column(Boolean, default=False)
+    # The shop's product photo, shown on boards. Downloaded safely (app.safe_fetch) and
+    # re-encoded by us, never linked straight from the shop.
+    photo: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
+    has_photo: Mapped[bool] = mapped_column(Boolean, default=False)
+    photo_source_url: Mapped[str | None] = mapped_column(String(2048))
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 

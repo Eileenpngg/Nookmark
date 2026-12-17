@@ -3,8 +3,8 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
 from pydantic import ValidationError
-from sqlalchemy import select
-from sqlalchemy.orm import Session, undefer
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
 from app.auth import CurrentUser
 from app.db import get_db
@@ -14,7 +14,9 @@ from app.fetch import fetch_details
 from app.images import MAX_UPLOAD_BYTES, InvalidImage, prepare_image
 from app.links import InvalidLink, parse_link
 from app.models import Item, User
-from app.schemas import ItemCreate, ItemRead, ItemUpdate
+from app.routers.boards import get_board_or_404, touch
+from app.safe_fetch import PhotoRefused, fetch_photo
+from app.schemas import ItemCreate, ItemRead, ItemUpdate, PhotoLink
 from app.vision import Identification
 
 router = APIRouter(prefix="/items", tags=["items"])
@@ -67,8 +69,11 @@ def create_item_from_screenshot(
     country: Annotated[Country, Form()],
     identification: Annotated[str, Form(description="JSON returned by POST /identify")],
     source_url: Annotated[str | None, Form(max_length=2048)] = None,
+    board_id: Annotated[int | None, Form()] = None,
 ) -> ItemRead:
-    """Save an item the user identified in the extension."""
+    """Save an item the user identified in the extension, optionally onto one of their boards."""
+    if board_id is not None:
+        get_board_or_404(board_id, user, db)
     try:
         details = Identification.model_validate_json(identification)
     except ValidationError as err:
@@ -88,7 +93,7 @@ def create_item_from_screenshot(
             pass
 
     item = Item(
-        user_id=user.id, url=url, platform=platform,
+        user_id=user.id, board_id=board_id, url=url, platform=platform,
         item_name=details.item_name, product_type=details.product_type,
         colour=details.colour, material=details.material, style=details.style,
         brand=details.brand, search_phrase=details.search_phrases[0],
@@ -96,17 +101,25 @@ def create_item_from_screenshot(
         image=jpeg, has_image=True,
     )
     db.add(item)
+    touch(db, board_id)
     db.commit()
     db.refresh(item)
     return ItemRead.model_validate(item)
 
 
 @router.get("")
-def list_items(user: CurrentUser, db: DB, product_type: ProductType | None = None) -> list[ItemRead]:
-    """Your items, newest first. Optional filter by product type."""
+def list_items(
+    user: CurrentUser, db: DB, product_type: ProductType | None = None,
+    board_id: int | None = None, unsorted: bool = False,
+) -> list[ItemRead]:
+    """Your items, newest first. Filters: product type, one board, or (unsorted) no board."""
     query = select(Item).where(Item.user_id == user.id).order_by(Item.created_at.desc(), Item.id.desc())
     if product_type is not None:
         query = query.where(Item.product_type == product_type)
+    if board_id is not None:
+        query = query.where(Item.board_id == get_board_or_404(board_id, user, db).id)
+    elif unsorted:
+        query = query.where(Item.board_id.is_(None))
     return [ItemRead.model_validate(i) for i in db.scalars(query)]
 
 
@@ -133,13 +146,44 @@ def get_item(item_id: int, user: CurrentUser, db: DB) -> ItemRead:
 @router.get("/{item_id}/image", response_class=Response)
 def get_item_image(item_id: int, user: CurrentUser, db: DB) -> Response:
     """The cleaned screenshot (always a JPEG we re-encoded ourselves)."""
-    item = db.scalar(
-        select(Item).where(Item.id == item_id, Item.user_id == user.id).options(undefer(Item.image))
-    )
-    if item is None or item.image is None:
+    return _jpeg(item_id, user, db, Item.image)
+
+
+@router.get("/{item_id}/photo", response_class=Response)
+def get_item_photo(item_id: int, user: CurrentUser, db: DB) -> Response:
+    """The shop's product photo (re-encoded by us, never served straight from the shop)."""
+    return _jpeg(item_id, user, db, Item.photo)
+
+
+@router.get("/{item_id}/picture", response_class=Response)
+def get_item_picture(item_id: int, user: CurrentUser, db: DB) -> Response:
+    """What boards show: the shop photo if there is one, otherwise the screenshot."""
+    return _jpeg(item_id, user, db, func.coalesce(Item.photo, Item.image))
+
+
+def _jpeg(item_id: int, user: User, db: Session, column) -> Response:
+    data = db.scalar(select(column).where(Item.id == item_id, Item.user_id == user.id))
+    if data is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Image not found")
-    return Response(item.image, media_type="image/jpeg",
-                    headers={"X-Content-Type-Options": "nosniff"})
+    return Response(data, media_type="image/jpeg", headers={
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, max-age=3600",  # only this browser may keep a copy
+    })
+
+
+@router.post("/{item_id}/photo")
+def set_item_photo(item_id: int, body: PhotoLink, user: CurrentUser, db: DB) -> ItemRead:
+    """Download the product photo from the shop page's image link (shop image servers only)."""
+    item = get_item_or_404(item_id, user, db)
+    try:
+        jpeg = fetch_photo(body.url)
+    except PhotoRefused as err:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(err)) from err
+    item.photo, item.has_photo, item.photo_source_url = jpeg, True, body.url
+    touch(db, item.board_id)
+    db.commit()
+    db.refresh(item)
+    return ItemRead.model_validate(item)
 
 
 @router.patch("/{item_id}")
@@ -149,8 +193,12 @@ def update_item(item_id: int, body: ItemUpdate, user: CurrentUser, db: DB) -> It
     changes = body.model_dump(exclude_unset=True)
     if changes.get("shop_url") is not None:
         changes["shop_url"] = str(changes["shop_url"])
+    if changes.get("board_id") is not None:
+        get_board_or_404(changes["board_id"], user, db)  # only onto your own boards
+    old_board = item.board_id
     for field, value in changes.items():
         setattr(item, field, value)
+    touch(db, old_board, item.board_id)
     db.commit()
     db.refresh(item)
     return ItemRead.model_validate(item)
@@ -158,6 +206,8 @@ def update_item(item_id: int, body: ItemUpdate, user: CurrentUser, db: DB) -> It
 
 @router.delete("/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_item(item_id: int, user: CurrentUser, db: DB) -> Response:
-    db.delete(get_item_or_404(item_id, user, db))
+    item = get_item_or_404(item_id, user, db)
+    touch(db, item.board_id)
+    db.delete(item)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

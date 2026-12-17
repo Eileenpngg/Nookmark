@@ -46,10 +46,22 @@ def create_tables(bind: Engine = engine) -> None:
                 conn.execute(text("UPDATE items SET user_id = NULL"))
     Base.metadata.create_all(bind)
     columns = {c["name"] for c in inspect(bind).get_columns("items")}
-    if "user_id" not in columns:
-        with bind.begin() as conn:
-            conn.execute(text("ALTER TABLE items ADD COLUMN user_id INTEGER REFERENCES users (id)"))
-            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_items_user_id ON items (user_id)"))
+    with bind.begin() as conn:
+        for name, definition in ITEM_COLUMNS_ADDED_LATER:
+            if name not in columns:
+                conn.execute(text(f"ALTER TABLE items ADD COLUMN {name} {definition}"))
+        for name in ("user_id", "board_id"):
+            conn.execute(text(f"CREATE INDEX IF NOT EXISTS ix_items_{name} ON items ({name})"))
+
+
+# Columns added to items after the first version, oldest first. Fixed strings, not user input.
+ITEM_COLUMNS_ADDED_LATER = [
+    ("user_id", "INTEGER REFERENCES users (id)"),
+    ("board_id", "INTEGER REFERENCES boards (id)"),
+    ("photo", "BLOB"),
+    ("has_photo", "BOOLEAN NOT NULL DEFAULT 0"),
+    ("photo_source_url", "VARCHAR(2048)"),
+]
 
 
 def get_db() -> Iterator[Session]:

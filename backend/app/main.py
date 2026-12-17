@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app import models  # noqa: F401  (registers tables on Base before create_all)
 from app.config import settings
 from app.db import create_tables, get_db
-from app.routers import auth, identify, items
+from app.routers import auth, boards, identify, items
 
 
 @asynccontextmanager
@@ -35,6 +35,7 @@ app.add_middleware(
 )
 
 app.include_router(auth.router)
+app.include_router(boards.router)
 app.include_router(items.router)
 app.include_router(identify.router)
 

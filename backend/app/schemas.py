@@ -4,7 +4,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Annotated
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, HttpUrl
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, HttpUrl, StringConstraints
 
 from app.enums import Country, ProductType
 
@@ -18,6 +18,37 @@ def _https_only(url: HttpUrl) -> HttpUrl:
 
 
 ShopUrl = Annotated[HttpUrl, Field(max_length=2048), AfterValidator(_https_only)]
+
+
+BoardName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+BoardDescription = Annotated[str | None, StringConstraints(strip_whitespace=True, max_length=300)]
+
+
+class BoardCreate(BaseModel):
+    name: BoardName
+    description: BoardDescription = None
+
+
+class BoardUpdate(BaseModel):
+    """Only the fields sent are changed. An empty description clears it."""
+
+    name: BoardName | None = None
+    description: BoardDescription = None
+
+
+class BoardRead(BaseModel):
+    id: int
+    name: str
+    description: str | None
+    item_count: int
+    # Up to 4 items to show as the board's cover collage, newest first.
+    cover_item_ids: list[int]
+    created_at: datetime
+    updated_at: datetime
+
+
+class PhotoLink(BaseModel):
+    url: Annotated[str, Field(max_length=2048)]
 
 
 class ItemCreate(BaseModel):
@@ -37,6 +68,7 @@ class ItemUpdate(BaseModel):
     # ISO code like "SGD". Usually set by country, but a shop page may use another (e.g. USD).
     currency: Annotated[str | None, Field(pattern=r"^[A-Z]{3}$")] = None
     shop_url: ShopUrl | None = None
+    board_id: int | None = None  # move to another board (yours), or null for no board
 
 
 class ItemRead(BaseModel):
@@ -58,5 +90,7 @@ class ItemRead(BaseModel):
     currency: str | None
     price: Decimal | None
     shop_url: str | None
-    has_image: bool
+    has_image: bool  # the screenshot (private)
+    has_photo: bool  # the shop's product photo
+    board_id: int | None
     created_at: datetime
