@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { createBoard, listBoards, listItems, NotSignedIn, pictureUrl, type Board } from './api'
+import { createBoard, listBoards, listItems, NotSignedIn, photoUrl, type Board } from './api'
 import { itemCount, timeAgo } from './format'
 import { boardHref } from './route'
 
@@ -68,7 +68,7 @@ function BoardCard({ board, featured }: { board: Board; featured: boolean }) {
     <a className={`board-card${featured ? ' featured' : ''}`} href={boardHref(board.id)}
       aria-label={board.name}>
       <div className={`cover cover-${Math.min(covers.length, 4)}`} aria-hidden="true">
-        {covers.map((id) => <img key={id} src={pictureUrl(id)} alt="" loading="lazy" />)}
+        {covers.map((id) => <img key={id} src={photoUrl(id)} alt="" loading="lazy" />)}
       </div>
       <div className="board-info">
         <h2>{board.name}</h2>

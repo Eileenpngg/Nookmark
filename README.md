@@ -1,6 +1,6 @@
 # Nookmark
 
-While watching a home or furniture reel, drag a box around an item. Nookmark identifies it with a vision model, gives you shop searches (Shopee, Lazada, IKEA for Malaysia or Singapore), and saves it. Attach the real price and link from the shop page, then export everything to Excel, grouped by product type with totals per currency. Prices and links always come from a shop page or from you, never from the AI.
+While watching a home or furniture reel, drag a box around an item. Nookmark identifies it with a vision model, and gives you shop searches (Shopee, Lazada, IKEA for Malaysia or Singapore). Open the product you want and save it from its page, with the shop's real photo, price and link, onto a vision board. Export everything to Excel, grouped by product type with totals per currency. Prices and links always come from a shop page or from you, never from the AI.
 
 Input is pasted links only. Nookmark never logs in to Instagram or TikTok and never scrapes accounts.
 
@@ -34,6 +34,8 @@ Upgrading from the access-token version? Those accounts are removed (they had no
 docker compose exec backend python -m app.users claim-unowned you@example.com
 ```
 
+Or delete them instead: `docker compose exec -it backend python -m app.users delete-unowned` (asks first; the accuracy test set keeps its own copies of the screenshots).
+
 Other account tasks (run by whoever runs the server): `list`, `reset-password you@example.com` (asks for the new password and signs out every session), `script-token you@example.com` (a 30-day token for scripts like `accuracy.collect`).
 
 ## Chrome extension
@@ -41,14 +43,16 @@ Other account tasks (run by whoever runs the server): `list`, `reset-password yo
 1. Start the backend (`docker compose up`).
 2. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, pick the `extension/` folder.
 3. Right-click the Nookmark icon → **Options**, log in with your Nookmark email and password.
-4. On any page with a reel, click the Nookmark icon, drag a box around an item, pick your country, then **Confirm**, choose a board (the last one used is picked), then **Save**.
-5. Open a shop link, go to the product you want, click the Nookmark icon again: it reads the product's name, price and currency from the page (standard product data, meta tags or microdata) and attaches them to a saved item. If the page has no readable price, you type it. Prices come from the shop page or from you, never from the AI. A page with several marked-up prices (search or category results) is not treated as a product page, so you get the selection box there. Lazada puts no price in its product data, so on Lazada product pages the sale price is read from the page itself (not the crossed-out original price or "you may also like" prices); the currency comes from the site (`.sg` = SGD, `.com.my` = MYR). The product photo link is read from the page too, and the backend downloads the photo (see Security); boards show it instead of your screenshot.
+4. On any page with a reel, click the Nookmark icon, drag a box around an item, pick your country, then **Confirm**. You get what the item is and Shopee/Lazada/IKEA search links. Nothing is saved yet: the extension remembers this find and the page you found it on, which becomes the item's **Source** link (in memory, for 2 hours, cleared when Chrome closes).
+5. Open a shop link, go to the product you want, click the Nookmark icon: **Save this product** shows the product's name, price, currency and photo, read from the page (standard product data, meta tags or microdata), for the item you found. Pick a board (or **+ New board…**) and **Save**. The backend downloads the product photo from the shop's image server (see Security); boards only ever show shop photos, never your screenshot, which is kept privately as what the item was identified from. If the page has no readable price, you type it. Prices come from the shop page or from you, never from the AI.
 
-Permissions: `activeTab` (screenshot only the tab you clicked the icon on, only after you click), `scripting` (show the selector), `storage` (remember your country and the session token), and network access to `http://localhost:8100` only. Log-in happens in the extension's service worker: the password is never stored, and the session token is kept where the pages you visit can't read it. Log out ends the session on the server. The screenshot is cropped in your browser and sent only after you press Confirm.
+A page with several marked-up prices (search or category results) is not treated as a product page, so you get the selection box there. Lazada puts no price in its product data, so on Lazada product pages the sale price is read from the page itself (not the crossed-out original price or "you may also like" prices); the currency comes from the site (`.sg` = SGD, `.com.my` = MYR).
+
+Permissions: `activeTab` (screenshot only the tab you clicked the icon on, only after you click), `scripting` (show the selector), `storage` (your country, last-used board and session token; your latest find is kept in memory-only session storage, which the shop pages you visit can't read), and network access to `http://localhost:8100` only. Log-in happens in the extension's service worker: the password is never stored, and the session token is kept where the pages you visit can't read it. Log out ends the session on the server. The screenshot is cropped in your browser and sent only after you press Confirm.
 
 ## Web app
 
-http://localhost:5180 asks you to log in, then shows your **boards** as a mood-board mosaic: each with a cover collage of up to 4 product pictures, its name, description, item count and when it last changed. **New board** creates one. Open a board to see its items; items saved before boards (or without one) are under **Not on a board**. On a board: filter by product type, edit (name, type, brand, price, currency, shop link) or delete. **Export to Excel** downloads every item. Edits are checked in the browser first and only the changed fields are sent; the API checks them again. Shop links are shown only if they are `https://`. You stay logged in with a session cookie; **Remember me** keeps it for 30 days, otherwise it ends when the browser closes.
+http://localhost:5180 asks you to log in, then shows your **boards** as a mood-board mosaic: each with a cover collage of up to 4 product pictures, its name, description, item count and when it last changed. **New board** creates one. Open a board to see it as a product catalogue: its name and item count, product-type pills with counts, sort (latest, price, name) and search, and a card per product with the shop's photo, shop tag, price, a **Shop** button and a **Seen on TikTok** link to the reel it came from. The **⋯** menu on a card edits it (name, type, brand, price, currency, shop link, board) or deletes it. Items saved before boards (or without one) are under **Not on a board**. **Export to Excel** downloads every item. Edits are checked in the browser first and only the changed fields are sent; the API checks them again. Shop links are shown only if they are `https://`. You stay logged in with a session cookie; **Remember me** keeps it for 30 days, otherwise it ends when the browser closes.
 
 ## Tests
 
@@ -69,7 +73,7 @@ docker compose run --rm --no-deps frontend npm test
 
 How often identify gets the product right, measured on real screenshots with answers labelled by hand.
 
-1. Save items with the Chrome extension as usual (attach the shop link if you find the exact product).
+1. Save items with the Chrome extension as usual (from the product page of the exact product, if you find it).
 2. `cd backend && NOOKMARK_TOKEN=nm_... uv run python -m accuracy.collect` (token from `python -m app.users script-token you@example.com`): copies their screenshots into `backend/accuracy/images/` and adds rows to `backend/accuracy/cases.csv`. The answer columns stay empty, so labels aren't copied from the model.
 3. Fill in each row: `true_type`, `must_words` (words a search phrase must contain to find the item: `;` = and, `|` = or, e.g. `basket; seagrass|rattan`), `true_brand` (`none` if no brand is visible).
 4. `uv run python -m accuracy.run --label baseline`: runs the real model on every labelled screenshot (about 3 a minute on Groq's free tier; it waits when asked) and writes `backend/accuracy/runs/<date>-<label>.json` (summary) and `.csv` (each image).

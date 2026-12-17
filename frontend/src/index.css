@@ -1,7 +1,8 @@
 :root {
   font-family: 'Nunito Variable', system-ui, 'Segoe UI', Roboto, sans-serif;
   line-height: 1.5;
-  color-scheme: light dark;
+  /* Light only, matching the designs. */
+  color-scheme: light;
   /* Warm palette from the log-in design. */
   --text: light-dark(#2e2620, #ece6df);
   --heading: light-dark(#4a2a14, #f0dcc8);
@@ -13,6 +14,9 @@
   --accent-text: #3b2412;
   --soft: light-dark(#e6dccf, #3a332d);
   --danger: light-dark(#b3261e, #f2b8b5);
+  --ink: #3b2412; /* dark brown: active pill, outlines */
+  --pill-line: #cbbfb2;
+  --featured: #ecdfcc;
   color: var(--text);
 }
 
@@ -243,61 +247,241 @@ h1 {
   color: var(--heading);
 }
 
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 1rem;
+.empty {
+  color: var(--muted);
+  font-size: 0.9rem;
 }
 
-.card {
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  overflow: hidden;
+/* --- Board page: a product catalogue ------------------------------------------------- */
+
+.catalogue-title {
+  font-size: clamp(1.8rem, 4vw, 2.6rem);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  margin: 0.25rem 0 0;
+}
+
+.catalogue-description {
+  margin: 0.25rem 0 0;
+}
+
+.catalogue-tools {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 1.25rem 0 1.75rem;
+}
+
+.pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+button.pill {
+  padding: 0.2rem 0.75rem;
+  border: 1px solid var(--pill-line);
+  border-radius: 999px;
+  background: transparent;
+  font-size: 0.8rem;
+  text-transform: capitalize;
+  color: var(--text);
+}
+
+button.pill.active {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
+}
+
+.catalogue-controls {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.pill-control {
+  padding: 0.35rem 0.9rem;
+  border: 1px solid var(--ink);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.8rem;
+}
+
+input.pill-control {
+  width: 11rem;
+}
+
+.product-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 0.9rem;
+}
+
+.product-card {
+  position: relative;
   display: flex;
   flex-direction: column;
+  min-height: 330px;
+  padding: 0.9rem;
+  background: var(--card);
 }
 
-.card img,
-.card .no-image {
-  width: 100%;
-  aspect-ratio: 4 / 3;
-  object-fit: cover;
-  background: var(--line);
+.product-card.featured {
+  background: var(--featured);
+}
+
+.card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.tag {
+  padding: 0.15rem 0.5rem;
+  background: var(--bg);
+  font-size: 0.7rem;
+  text-transform: capitalize;
+}
+
+.product-card.featured .tag {
+  background: var(--card);
+}
+
+.card-menu {
+  position: relative;
+}
+
+button.icon {
+  border: none;
+  background: transparent;
+  padding: 0 0.4rem;
+  font-size: 1.1rem;
+  line-height: 1;
+  color: var(--muted);
+}
+
+.menu {
+  position: absolute;
+  right: 0;
+  top: 1.6rem;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  min-width: 7rem;
+  padding: 0.25rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 8px 20px -8px rgb(59 36 18 / 0.3);
+}
+
+.menu button {
+  border: none;
+  text-align: left;
+  padding: 0.4rem 0.6rem;
+}
+
+.menu button:hover {
+  background: var(--bg);
+}
+
+.product-photo {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 0.75rem 0;
+  min-height: 0;
+}
+
+.product-photo img {
+  max-width: 100%;
+  max-height: 190px;
+  object-fit: contain;
   display: block;
 }
 
-.card-body {
-  padding: 0.75rem 1rem 1rem;
+.product-card.featured .product-photo img {
+  mix-blend-mode: multiply; /* white photo backgrounds blend into the warm card */
+}
+
+.product-photo .no-image {
+  width: 70%;
+  aspect-ratio: 1;
+  background: var(--soft) url('/favicon.png') center / 48px no-repeat;
+  opacity: 0.6;
+}
+
+.product-info {
   display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  flex: 1;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 0.5rem;
 }
 
-.card h2 {
-  font-size: 1rem;
+.product-info h2 {
   margin: 0;
+  font-size: 0.85rem;
+  font-weight: 500;
 }
 
-.card p {
-  margin: 0;
+.product-info .price {
+  margin: 0.1rem 0 0;
+  font-size: 1.3rem;
+  font-weight: 400;
 }
 
-.meta,
-.empty {
+.source {
+  font-size: 0.75rem;
   color: var(--muted);
-  font-size: 0.875rem;
 }
 
-.price {
-  font-weight: 600;
+.shop-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.25rem 0.3rem 0.25rem 0.8rem;
+  border: 1px solid var(--ink);
+  border-radius: 999px;
+  color: var(--text);
+  text-decoration: none;
+  font-size: 0.8rem;
+  white-space: nowrap;
 }
 
-.links {
-  display: flex;
-  gap: 0.75rem;
-  font-size: 0.875rem;
+.shop-pill .arrow {
+  display: grid;
+  place-items: center;
+  width: 1.3rem;
+  height: 1.3rem;
+  border-radius: 50%;
+  background: var(--ink);
+  color: #fff;
+  font-size: 0.75rem;
+}
+
+/* Shown on hover (and on the highlighted card), like the design; always on touch screens. */
+@media (hover: hover) {
+  .product-card:not(.featured) .shop-pill {
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
+
+  .product-card:hover .shop-pill,
+  .product-card:focus-within .shop-pill {
+    opacity: 1;
+  }
+}
+
+.card-error {
+  margin: 0.5rem 0 0;
+  font-size: 0.8rem;
+}
+
+.product-card.editing {
+  min-height: 0;
 }
 
 .actions {
@@ -313,18 +497,25 @@ h1 {
   gap: 0.5rem;
 }
 
-.edit label,
-.filter {
+.edit label {
   display: flex;
   flex-direction: column;
   font-size: 0.8rem;
   color: var(--muted);
 }
 
-.filter {
-  flex-direction: row;
-  align-items: center;
-  gap: 0.5rem;
+.edit input,
+.edit select {
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--text);
+}
+
+.edit button.primary {
+  padding: 0.4rem 1rem;
+  font-size: 0.875rem;
 }
 
 .row {

@@ -124,8 +124,9 @@ export const updateItem = (id: number, changes: ItemChanges) =>
 export const deleteItem = (id: number) => call<void>(`/items/${id}`, { method: 'DELETE' })
 
 // Plain links: the browser sends the session cookie with them.
-// The picture is the shop's photo if the item has one, otherwise the screenshot.
-export const pictureUrl = (id: number) => `${API_URL}/items/${id}/picture`
+// The shop's product photo. (The screenshot is never shown: it's only what the item was
+// identified from.)
+export const photoUrl = (id: number) => `${API_URL}/items/${id}/photo`
 
 // The API sends the file as a download (Content-Disposition: attachment).
 export const exportUrl = `${API_URL}/items/export`

@@ -9,6 +9,7 @@ export type FormValues = {
   price: string
   currency: string
   shop_url: string
+  board_id: string // '' = not on a board
 }
 
 export function toForm(item: Item): FormValues {
@@ -19,6 +20,7 @@ export function toForm(item: Item): FormValues {
     price: item.price ?? '',
     currency: item.currency ?? '',
     shop_url: item.shop_url ?? '',
+    board_id: item.board_id === null ? '' : String(item.board_id),
   }
 }
 
@@ -33,6 +35,7 @@ export function formChanges(item: Item, form: FormValues): Result {
   const currency = text(form.currency)?.toUpperCase() ?? null
   const shop_url = text(form.shop_url)
   const priceText = text(form.price)
+  const board_id = form.board_id ? Number(form.board_id) : null
 
   if (item_name && item_name.length > 200) return { error: 'Name is too long (max 200).' }
   if (brand && brand.length > 60) return { error: 'Brand is too long (max 60).' }
@@ -56,6 +59,7 @@ export function formChanges(item: Item, form: FormValues): Result {
   if (!samePrice) changes.price = price
   if (currency !== item.currency) changes.currency = currency
   if (shop_url !== item.shop_url) changes.shop_url = shop_url
+  if (board_id !== item.board_id) changes.board_id = board_id
   return { changes }
 }
 

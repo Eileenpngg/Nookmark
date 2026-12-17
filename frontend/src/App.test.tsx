@@ -83,6 +83,12 @@ afterEach(() => {
 
 const card = (name: string) => screen.getByRole('article', { name })
 
+// Edit and Delete sit behind each card's "⋯" button.
+async function menuAction(article: HTMLElement, action: 'Edit' | 'Delete') {
+  await userEvent.click(within(article).getByRole('button', { name: /^More actions/ }))
+  await userEvent.click(within(article).getByRole('menuitem', { name: action }))
+}
+
 async function fillLogin(email: string, password: string) {
   await userEvent.type(await screen.findByLabelText('Email'), email)
   await userEvent.type(screen.getByLabelText('Password'), password)
@@ -162,7 +168,7 @@ describe('logging in', () => {
     render(<App />)
     await screen.findByRole('article', { name: 'Rattan Floor Lamp' })
     signedIn = false // e.g. expired, or logged out in another tab
-    await userEvent.selectOptions(screen.getByLabelText('Type'), 'storage')
+    await userEvent.click(screen.getByRole('link', { name: '← All boards' }))
     expect(await screen.findByRole('heading', { name: 'Login' })).toBeTruthy()
   })
 
@@ -190,21 +196,54 @@ describe('item list', () => {
     expect(within(lampCard).queryByRole('link', { name: 'Shop' })).toBeNull()
   })
 
+  it('shows the board name with its count, and type pills with counts', async () => {
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: 'My Dream Home (2)' })).toBeTruthy()
+    const pills = within(screen.getByRole('group', { name: 'Product type' })).getAllByRole('button')
+    expect(pills.map((b) => b.textContent)).toEqual(['All (02)', 'storage (01)', 'lighting (01)'])
+  })
+
   it('filters by product type', async () => {
     render(<App />)
     await screen.findByRole('article', { name: 'Rattan Floor Lamp' })
-    await userEvent.selectOptions(screen.getByLabelText('Type'), 'storage')
-    await screen.findByText('Seagrass Basket')
-    expect(screen.queryByText('Rattan Floor Lamp')).toBeNull()
-    expect(calls.at(-1)?.path).toBe('/items?product_type=storage&board_id=1')
+    await userEvent.click(screen.getByRole('button', { name: 'storage (01)' }))
+    expect(screen.getByRole('button', { name: 'storage (01)' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('article', { name: 'Seagrass Basket' })).toBeTruthy()
+    expect(screen.queryByRole('article', { name: 'Rattan Floor Lamp' })).toBeNull()
   })
 
-  it('links to the Excel export and the pictures (the cookie goes with them)', async () => {
+  it('searches and sorts', async () => {
+    render(<App />)
+    await screen.findByRole('article', { name: 'Rattan Floor Lamp' })
+    await userEvent.type(screen.getByLabelText('Search'), 'ikea')
+    expect(screen.getAllByRole('article').map((a) => a.getAttribute('aria-label'))).toEqual(['Rattan Floor Lamp'])
+    await userEvent.clear(screen.getByLabelText('Search'))
+    await userEvent.selectOptions(screen.getByLabelText('Sort'), 'name')
+    expect(screen.getAllByRole('article').map((a) => a.getAttribute('aria-label')))
+      .toEqual(['Rattan Floor Lamp', 'Seagrass Basket'])
+  })
+
+  it('links to where the item was seen', async () => {
+    render(<App />)
+    const basketCard = await screen.findByRole('article', { name: 'Seagrass Basket' })
+    expect(within(basketCard).getByRole('link', { name: 'Seen on TikTok' }).getAttribute('href'))
+      .toBe('https://www.tiktok.com/@a/video/1')
+  })
+
+  it('links to the Excel export and the product photos (the cookie goes with them)', async () => {
+    items = [lamp, { ...basket, has_photo: true }]
     render(<App />)
     const basketCard = await screen.findByRole('article', { name: 'Seagrass Basket' })
     expect(screen.getByRole('link', { name: 'Export to Excel' }).getAttribute('href'))
       .toBe('http://localhost:8100/items/export')
-    expect(basketCard.querySelector('img')?.getAttribute('src')).toBe('http://localhost:8100/items/1/picture')
+    expect(basketCard.querySelector('img')?.getAttribute('src')).toBe('http://localhost:8100/items/1/photo')
+  })
+
+  it('never shows the screenshot: no shop photo means a placeholder', async () => {
+    render(<App />) // the lamp has a screenshot (has_image) but no photo
+    const lampCard = await screen.findByRole('article', { name: 'Rattan Floor Lamp' })
+    expect(lampCard.querySelector('img')).toBeNull()
+    expect(lampCard.querySelector('.no-image')).toBeTruthy()
   })
 
   it('says so when there are no items', async () => {
@@ -218,7 +257,7 @@ describe('editing', () => {
   it('saves only the changed fields', async () => {
     render(<App />)
     const basketCard = await screen.findByRole('article', { name: 'Seagrass Basket' })
-    await userEvent.click(within(basketCard).getByRole('button', { name: 'Edit' }))
+    await menuAction(basketCard, 'Edit')
     await userEvent.type(within(basketCard).getByLabelText('Price'), '14.9')
     await userEvent.click(within(basketCard).getByRole('button', { name: 'Save' }))
 
@@ -229,7 +268,7 @@ describe('editing', () => {
   it('shows the check message and sends nothing for a bad price', async () => {
     render(<App />)
     const basketCard = await screen.findByRole('article', { name: 'Seagrass Basket' })
-    await userEvent.click(within(basketCard).getByRole('button', { name: 'Edit' }))
+    await menuAction(basketCard, 'Edit')
     await userEvent.type(within(basketCard).getByLabelText('Price'), 'cheap')
     await userEvent.click(within(basketCard).getByRole('button', { name: 'Save' }))
 
@@ -240,13 +279,24 @@ describe('editing', () => {
   it('shows the API error when the server rejects a change', async () => {
     render(<App />)
     const basketCard = await screen.findByRole('article', { name: 'Seagrass Basket' })
-    await userEvent.click(within(basketCard).getByRole('button', { name: 'Edit' }))
+    await menuAction(basketCard, 'Edit')
     const currency = within(basketCard).getByLabelText('Currency')
     await userEvent.clear(currency)
     await userEvent.type(currency, 'XXX')
     await userEvent.click(within(basketCard).getByRole('button', { name: 'Save' }))
 
     expect((await within(basketCard).findByRole('alert')).textContent).toBe('currency: Unknown currency')
+  })
+
+  it('moves an item to another board, and it leaves this one', async () => {
+    render(<App />)
+    const basketCard = await screen.findByRole('article', { name: 'Seagrass Basket' })
+    await menuAction(basketCard, 'Edit')
+    await userEvent.selectOptions(within(basketCard).getByLabelText('Board'), 'Kitchen Renovation')
+    await userEvent.click(within(basketCard).getByRole('button', { name: 'Save' }))
+
+    expect(calls.at(-1)).toMatchObject({ method: 'PATCH', path: '/items/1', body: { board_id: 2 } })
+    expect(screen.queryByRole('article', { name: 'Seagrass Basket' })).toBeNull()
   })
 })
 
@@ -255,7 +305,7 @@ describe('deleting', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     render(<App />)
     const basketCard = await screen.findByRole('article', { name: 'Seagrass Basket' })
-    await userEvent.click(within(basketCard).getByRole('button', { name: 'Delete' }))
+    await menuAction(basketCard, 'Delete')
 
     expect(calls.at(-1)).toMatchObject({ method: 'DELETE', path: '/items/1' })
     expect(screen.queryByRole('article', { name: 'Seagrass Basket' })).toBeNull()
@@ -265,7 +315,7 @@ describe('deleting', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(false)
     render(<App />)
     const basketCard = await screen.findByRole('article', { name: 'Seagrass Basket' })
-    await userEvent.click(within(basketCard).getByRole('button', { name: 'Delete' }))
+    await menuAction(basketCard, 'Delete')
 
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
     expect(card('Seagrass Basket')).toBeTruthy()
@@ -281,7 +331,7 @@ describe('boards', () => {
     expect(within(card).getByText('Warm and calm')).toBeTruthy()
     expect(within(card).getByText(/^2 items · Updated /)).toBeTruthy()
     expect([...card.querySelectorAll('img')].map((i) => i.getAttribute('src'))).toEqual([
-      'http://localhost:8100/items/2/picture', 'http://localhost:8100/items/1/picture',
+      'http://localhost:8100/items/2/photo', 'http://localhost:8100/items/1/photo',
     ])
     expect(card.getAttribute('href')).toBe('#/boards/1')
     expect(within(screen.getByRole('link', { name: 'Kitchen Renovation' })).getByText(/^0 items/)).toBeTruthy()
@@ -290,7 +340,7 @@ describe('boards', () => {
   it("opens a board's items", async () => {
     render(<App />)
     await userEvent.click(await screen.findByRole('link', { name: 'My Dream Home' }))
-    expect(await screen.findByRole('heading', { name: 'My Dream Home' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'My Dream Home (2)' })).toBeTruthy()
     expect(await screen.findByRole('article', { name: 'Rattan Floor Lamp' })).toBeTruthy()
   })
 

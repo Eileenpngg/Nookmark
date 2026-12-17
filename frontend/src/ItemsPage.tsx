@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
-import { getBoard, listItems, PRODUCT_TYPES, type Board, type Item, type ProductType } from './api'
+import { useEffect, useState, type ReactNode } from 'react'
+import { getBoard, listBoards, listItems, type Board, type Item, type ProductType } from './api'
+import { SORTS, twoDigits, typeCounts, visibleItems, type Sort } from './catalogue'
 import { ItemCard } from './ItemCard'
 
 type Props = {
@@ -8,63 +9,95 @@ type Props = {
   onError: (err: Error) => void
 }
 
+// One board as a product catalogue: type pills, sort, search, product cards.
 export function ItemsPage({ boardId, unsorted = false, onError }: Props) {
   const [board, setBoard] = useState<Board | null>(null)
+  const [boards, setBoards] = useState<Board[]>([])
   const [items, setItems] = useState<Item[] | null>(null)
-  const [filter, setFilter] = useState<ProductType | ''>('')
-
-  useEffect(() => {
-    if (boardId === undefined) return
-    let current = true
-    getBoard(boardId)
-      .then((b) => current && setBoard(b))
-      .catch((err: Error) => current && onError(err))
-    return () => { current = false }
-  }, [boardId, onError])
+  const [type, setType] = useState<ProductType | ''>('')
+  const [sort, setSort] = useState<Sort>('latest')
+  const [search, setSearch] = useState('')
 
   useEffect(() => {
     let current = true
-    listItems({ boardId, unsorted, productType: filter || undefined })
-      .then((list) => current && setItems(list)) // ignore if the filter changed while loading
+    Promise.all([
+      listItems({ boardId, unsorted }),
+      listBoards(), // for "move to board" in the edit form
+      boardId === undefined ? Promise.resolve(null) : getBoard(boardId),
+    ])
+      .then(([list, all, one]) => {
+        if (!current) return
+        setItems(list)
+        setBoards(all)
+        setBoard(one)
+      })
       .catch((err: Error) => current && onError(err))
     return () => { current = false }
-  }, [boardId, unsorted, filter, onError])
+  }, [boardId, unsorted, onError])
 
-  const replace = (updated: Item) =>
-    setItems((list) => list?.map((i) => (i.id === updated.id ? updated : i)) ?? null)
+  // An item moved to another board leaves this page.
+  const replace = (updated: Item) => setItems((list) => list
+    ?.map((i) => (i.id === updated.id ? updated : i))
+    .filter((i) => (unsorted ? i.board_id === null : i.board_id === boardId)) ?? null)
   const remove = (id: number) => setItems((list) => list?.filter((i) => i.id !== id) ?? null)
 
   const title = unsorted ? 'Not on a board' : board?.name ?? ''
+  const types = items ? typeCounts(items) : []
+  const shown = items ? visibleItems(items, type, search, sort) : []
 
   return (
-    <section>
+    <section className="catalogue">
       <a href="#/" className="back">← All boards</a>
-      <div className="page-head">
-        <div>
-          <h1>{title}</h1>
-          {board?.description && <p className="muted">{board.description}</p>}
+      <h1 className="catalogue-title">
+        {title} {items && <span>({items.length})</span>}
+      </h1>
+      {board?.description && <p className="muted catalogue-description">{board.description}</p>}
+
+      <div className="catalogue-tools">
+        <div className="pills" role="group" aria-label="Product type">
+          <Pill active={type === ''} onClick={() => setType('')}>
+            All ({twoDigits(items?.length ?? 0)})
+          </Pill>
+          {types.map((t) => (
+            <Pill key={t.type} active={type === t.type} onClick={() => setType(t.type)}>
+              {t.type} ({twoDigits(t.count)})
+            </Pill>
+          ))}
         </div>
-        <div className="filter">
-          <label htmlFor="type-filter">Type</label>
-          <select id="type-filter" value={filter}
-            onChange={(e) => setFilter(e.target.value as ProductType | '')}>
-            <option value="">All</option>
-            {PRODUCT_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+        <div className="catalogue-controls">
+          <select aria-label="Sort" className="pill-control" value={sort}
+            onChange={(e) => setSort(e.target.value as Sort)}>
+            {SORTS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
           </select>
+          <input type="search" aria-label="Search" className="pill-control" placeholder="Search"
+            value={search} onChange={(e) => setSearch(e.target.value)} maxLength={100} />
         </div>
       </div>
 
       {items === null && <p>Loading…</p>}
       {items?.length === 0 && (
         <p className="empty">
-          {filter ? `No ${filter} items here.` : 'Nothing here yet. Save an item from a reel with the Chrome extension.'}
+          Nothing here yet. Box an item in a reel, then save it from the shop's product page with the extension.
         </p>
       )}
-      <div className="grid">
-        {items?.map((item) => (
-          <ItemCard key={item.id} item={item} onChanged={replace} onDeleted={remove} />
+      {items !== null && items.length > 0 && shown.length === 0 && (
+        <p className="empty">No items match. Try another type or search.</p>
+      )}
+      <div className="product-grid">
+        {shown.map((item, i) => (
+          // The newest item gets the warm highlight, like the first tile of the design.
+          <ItemCard key={item.id} item={item} boards={boards} onChanged={replace} onDeleted={remove}
+            featured={i === 0 && sort === 'latest' && !type && !search} />
         ))}
       </div>
     </section>
+  )
+}
+
+function Pill({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <button type="button" className={`pill${active ? ' active' : ''}`} aria-pressed={active} onClick={onClick}>
+      {children}
+    </button>
   )
 }
