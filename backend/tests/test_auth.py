@@ -203,7 +203,8 @@ PROTECTED = [
     ("PATCH", "/items/1"), ("DELETE", "/items/1"), ("POST", "/identify"),
     ("GET", "/items/1/photo"), ("POST", "/items/1/photo"),
     ("GET", "/boards"), ("POST", "/boards"), ("GET", "/boards/1"),
-    ("PATCH", "/boards/1"), ("DELETE", "/boards/1"),
+    ("PATCH", "/boards/1"), ("DELETE", "/boards/1"), ("POST", "/matches"),
+    ("POST", "/shopping/matches"), ("POST", "/shopping/link"),
 ]
 
 

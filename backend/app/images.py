@@ -43,3 +43,9 @@ def prepare_image(data: bytes) -> bytes:
     out = io.BytesIO()
     clean.save(out, format="JPEG", quality=85)
     return out.getvalue()
+
+
+def open_jpeg(jpeg: bytes) -> Image.Image:
+    """Open a JPEG that prepare_image already checked and made."""
+    with Image.open(io.BytesIO(jpeg)) as img:
+        return img.convert("RGB")

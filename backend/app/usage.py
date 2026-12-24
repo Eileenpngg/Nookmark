@@ -59,12 +59,14 @@ def _aware(moment: datetime) -> datetime:
     return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
 
 
-def _check(db: Session, user_id: int | None, window: timedelta, limit: int, message: str) -> None:
+def check_limit(db: Session, user_id: int | None, window: timedelta, limit: int, message: str,
+                model=IdentifyCall) -> None:
+    """Raise LimitReached if `model` (a table of calls with user_id and created_at) has more
+    than `limit` rows in the last `window`, for one user or (user_id None) for everyone."""
     since = now() - window
-    query = select(func.count(), func.min(IdentifyCall.created_at)).where(
-        IdentifyCall.created_at > since)
+    query = select(func.count(), func.min(model.created_at)).where(model.created_at > since)
     if user_id is not None:
-        query = query.where(IdentifyCall.user_id == user_id)
+        query = query.where(model.user_id == user_id)
     count, oldest = db.execute(query).one()
     if count > limit:  # > not >=: the count includes the call being reserved
         wait = (_aware(oldest) + window - now()).total_seconds()
@@ -77,11 +79,11 @@ def reserve_call(db: Session, user: User) -> IdentifyCall:
     db.add(call)
     db.commit()
     try:
-        _check(db, user.id, MINUTE, settings.identify_per_minute,
+        check_limit(db, user.id, MINUTE, settings.identify_per_minute,
                f"You can identify {settings.identify_per_minute} items a minute. Wait a moment.")
-        _check(db, user.id, DAY, settings.identify_per_day,
+        check_limit(db, user.id, DAY, settings.identify_per_day,
                f"You've reached today's limit of {settings.identify_per_day} identifications.")
-        _check(db, None, DAY, settings.identify_all_users_per_day,
+        check_limit(db, None, DAY, settings.identify_all_users_per_day,
                "Nookmark has reached its daily limit. Try again later.")
     except LimitReached:
         release_call(db, call)

@@ -30,6 +30,16 @@ def no_network(monkeypatch):
 
     monkeypatch.setattr("app.routers.identify.identify", no_groq)
 
+    def no_download(url):
+        raise AssertionError("test tried to download a real photo")
+
+    monkeypatch.setattr("app.matching.fetch_photo", no_download)
+
+    def no_serpapi(params, client=None):
+        raise AssertionError("test tried to call the real SerpApi")
+
+    monkeypatch.setattr("app.shopping._serpapi", no_serpapi)
+
 
 def signed_in(name: str) -> TestClient:
     """A client for a new account <name>@example.com, sending a session token (like the

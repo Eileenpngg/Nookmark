@@ -1,0 +1,113 @@
+from decimal import Decimal
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from app import matching, shopping
+from app.auth import CurrentUser
+from app.db import get_db
+from app.enums import CURRENCY, Country
+from app.images import MAX_UPLOAD_BYTES, InvalidImage, prepare_image
+from app.matching import MAX_DESCRIPTION, TOP, TooManyRequests
+from app.routers.identify import too_many
+from app.usage import LimitReached
+
+router = APIRouter(prefix="/shopping", tags=["shopping"])
+
+Query = Annotated[str, Form(min_length=2, max_length=100, description="What to search for: the identified item name")]
+
+
+class ShoppingMatch(BaseModel):
+    product_id: str
+    title: str
+    source: str  # the shop's name, as Google lists it
+    price: Decimal | None
+    currency: str  # the country's: Google converts prices
+    original_price: str | None  # set when the shop lists it in another currency, e.g. "US$350"
+    local: bool  # listed in the country's own currency
+    image: str
+    rank: int
+    score: float
+    photo_score: float
+    text_score: float | None
+
+
+class ShoppingResult(BaseModel):
+    matches: list[ShoppingMatch]
+    found: int  # results Google returned (that passed our checks)
+    local: int  # of those, listed in the country's own currency
+    compared: int
+    skipped: int
+
+
+class ShopLink(BaseModel):
+    url: str
+
+
+def _shopping_error(err: shopping.ShoppingError) -> HTTPException:
+    return HTTPException(status.HTTP_502_BAD_GATEWAY, str(err))
+
+
+@router.post("/matches")
+def shopping_matches(
+    user: CurrentUser,
+    db: Annotated[Session, Depends(get_db)],
+    image: Annotated[UploadFile, File(description="The screenshot that was identified")],
+    query: Query,
+    country: Annotated[Country, Form()],
+    description: Annotated[str | None, Form(max_length=MAX_DESCRIPTION)] = None,
+    local_only: Annotated[bool, Form(description="Only shops listing in the country's currency")] = False,
+) -> ShoppingResult:
+    """Search Google Shopping for the item (one paid search, or the cached one) and return the
+    TOP results that look most like the screenshot and the description. Names, shops and
+    prices are Google's listing; nothing is made up."""
+    try:
+        jpeg = prepare_image(image.file.read(MAX_UPLOAD_BYTES + 1))
+    except InvalidImage as err:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(err)) from err
+    try:
+        matching.limit.check(user.id)
+    except TooManyRequests as err:
+        raise too_many("Too many comparisons. Wait a minute.", err.retry_after) from err
+    try:
+        products = shopping.search(db, user, query.strip(), country)
+    except LimitReached as err:
+        raise too_many(err.message, err.retry_after) from err
+    except shopping.ShoppingError as err:
+        raise _shopping_error(err) from err
+
+    pool = [p for p in products if p.local] if local_only else products
+    scored = matching.best(jpeg, [p.image for p in pool], (description or "").strip() or None)
+    matches = [
+        ShoppingMatch(**pool[s.index].model_dump(exclude={"token"}), currency=CURRENCY[country],
+                      local=pool[s.index].local, rank=n, **s.model_dump(exclude={"index"}))
+        for n, s in enumerate(scored[:TOP], start=1)
+    ]
+    return ShoppingResult(matches=matches, found=len(products), local=sum(p.local for p in products),
+                          compared=len(scored), skipped=len(pool) - len(scored))
+
+
+@router.post("/link")
+def shopping_link(
+    user: CurrentUser,
+    db: Annotated[Session, Depends(get_db)],
+    query: Query,
+    country: Annotated[Country, Form()],
+    product_id: Annotated[str, Form(pattern=r"^\d{1,30}$")],
+) -> ShopLink:
+    """The shop's own page for a result of a recent search (Google lists its own page; the
+    shop's costs one more paid search, so it's looked up only when the user opens it)."""
+    try:
+        url = shopping.shop_link(db, user, query.strip(), country, product_id)
+    except KeyError as err:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That result has expired. Select the item again.") from err
+    except LimitReached as err:
+        raise too_many(err.message, err.retry_after) from err
+    except shopping.ShoppingError as err:
+        raise _shopping_error(err) from err
+    if url is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Google doesn't list a shop link for this one")
+    return ShopLink(url=url)
+

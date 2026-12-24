@@ -7,15 +7,16 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app import models  # noqa: F401  (registers tables on Base before create_all)
+from app import matching, models  # noqa: F401  (registers tables on Base before create_all)
 from app.config import settings
 from app.db import create_tables, get_db
-from app.routers import auth, boards, identify, items
+from app.routers import auth, boards, identify, items, matches, shopping
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     create_tables()
+    matching.warm_up()
     yield
 
 
@@ -38,6 +39,8 @@ app.include_router(auth.router)
 app.include_router(boards.router)
 app.include_router(items.router)
 app.include_router(identify.router)
+app.include_router(matches.router)
+app.include_router(shopping.router)
 
 
 @app.get("/health", tags=["system"])

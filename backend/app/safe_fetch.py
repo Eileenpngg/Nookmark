@@ -32,11 +32,16 @@ from app.images import MAX_UPLOAD_BYTES, InvalidImage, prepare_image
 #   Lazada  laz-img-sg.alicdn.com (product data) and img.lazcdn.com (share image):
 #           both seen on a real Lazada SG product page, Dec 2026. Also sg-live-01.slatic.net.
 #   IKEA    www.ikea.com/sg/en/images/products/... (seen on a real IKEA SG page, Dec 2026)
+#   Google  encrypted-tbn0..3.gstatic.com (Google Shopping thumbnails, Dec 2026)
 #   Shopee  down-sg.img.susercontent.com, down-my.img.susercontent.com (NOT yet confirmed)
 PHOTO_HOSTS = (
     "susercontent.com", "lazcdn.com", "slatic.net", "ikea.com",
     # Exact names only: alicdn.com as a whole is Alibaba's entire content network.
     "laz-img-sg.alicdn.com", "laz-img-my.alicdn.com",
+    # Google Shopping's product photos (app.shopping), seen Dec 2026. Exact names only:
+    # gstatic.com as a whole serves much more than shopping photos.
+    "encrypted-tbn0.gstatic.com", "encrypted-tbn1.gstatic.com",
+    "encrypted-tbn2.gstatic.com", "encrypted-tbn3.gstatic.com",
 )
 MAX_REDIRECTS = 3
 TIMEOUT_SECONDS = 10

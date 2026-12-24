@@ -61,6 +61,8 @@ ITEM_COLUMNS_ADDED_LATER = [
     ("photo", "BLOB"),
     ("has_photo", "BOOLEAN NOT NULL DEFAULT 0"),
     ("photo_source_url", "VARCHAR(2048)"),
+    ("match_step", "VARCHAR(10)"),
+    ("match_rank", "INTEGER"),
 ]
 
 

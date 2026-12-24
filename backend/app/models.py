@@ -107,6 +107,11 @@ class Item(Base):
     has_photo: Mapped[bool] = mapped_column(Boolean, default=False)
     photo_source_url: Mapped[str | None] = mapped_column(String(2048))
 
+    # How the product was found, for accuracy stats: "ranked" = picked from Nookmark's top
+    # matches (match_rank says which, 1 = best), "manual" = the user found it themselves.
+    match_step: Mapped[str | None] = mapped_column(String(10))
+    match_rank: Mapped[int | None]
+
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
@@ -127,4 +132,34 @@ class IdentifyCache(Base):
 
     key: Mapped[str] = mapped_column(String(64), primary_key=True)
     result: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class ShoppingCall(Base):
+    """One paid SerpApi search (results or a shop link), for the limits in app.shopping."""
+
+    __tablename__ = "shopping_calls"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+
+
+class ShoppingCache(Base):
+    """Google Shopping results for one search (country + query), so a repeat costs nothing."""
+
+    __tablename__ = "shopping_cache"
+
+    key: Mapped[str] = mapped_column(String(300), primary_key=True)
+    results: Mapped[str] = mapped_column(Text)  # JSON list of app.shopping.Product
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class ShoppingLink(Base):
+    """A product's own shop link, looked up once (it costs a search) and then reused."""
+
+    __tablename__ = "shopping_links"
+
+    key: Mapped[str] = mapped_column(String(80), primary_key=True)  # country:product_id
+    url: Mapped[str] = mapped_column(String(2048))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

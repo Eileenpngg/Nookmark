@@ -2,11 +2,14 @@
 
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, HttpUrl, StringConstraints
 
 from app.enums import Country, ProductType
+
+# How a saved product was found (see Item.match_step).
+MatchStep = Literal["ranked", "manual"]
 
 Price = Annotated[Decimal, Field(ge=0, max_digits=10, decimal_places=2)]
 
@@ -93,4 +96,6 @@ class ItemRead(BaseModel):
     has_image: bool  # the screenshot (private)
     has_photo: bool  # the shop's product photo
     board_id: int | None
+    match_step: MatchStep | None
+    match_rank: int | None
     created_at: datetime

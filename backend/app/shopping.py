@@ -1,0 +1,234 @@
+"""Google Shopping results for an identified item, through SerpApi (a paid wrapper; the key
+stays on this server).
+
+- One search per item name and country, cached for SHOPPING_CACHE_HOURS. A cached search is
+  free and doesn't count towards any limit.
+- Results come back with Google's product page, not the shop's. The shop's own link costs one
+  more search, so it's only looked up when the user opens a match (and then cached).
+- Every result is checked before use: names, prices and links are what Google listed, never
+  made up, and photos must be on Google's image servers (they're downloaded for ranking).
+- Limits per user and for everyone per 24 hours, counted the same way as identify calls
+  (app.usage): reserve first, give the place back if SerpApi didn't charge.
+- Errors never include the request address: it holds the API key.
+
+Checked against real responses (Dec 2026): gl=sg with location "Singapore" and
+google.com.sg brings up Singapore shops; prices are converted to the country's currency, and
+a listing in another currency carries `alternative_price` (e.g. "US$350").
+"""
+
+import json
+import logging
+import re
+from datetime import timedelta
+from decimal import Decimal
+from typing import Annotated
+from urllib.parse import urlsplit
+
+import httpx2
+from pydantic import AfterValidator, BaseModel, Field, ValidationError
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.enums import Country
+from app.models import ShoppingCache, ShoppingCall, ShoppingLink, User
+from app.safe_fetch import MAX_URL_LENGTH, host_allowed
+from app.usage import DAY, LimitReached, _aware, check_limit, now, release_call
+
+logger = logging.getLogger(__name__)
+
+SERPAPI_URL = "https://serpapi.com/search"
+TIMEOUT_SECONDS = 30
+GOOGLE_PHOTO_HOSTS = tuple(f"encrypted-tbn{n}.gstatic.com" for n in range(4))
+WHERE = {
+    Country.SG: {"gl": "sg", "location": "Singapore", "google_domain": "google.com.sg"},
+    Country.MY: {"gl": "my", "location": "Malaysia", "google_domain": "google.com.my"},
+}
+
+
+class ShoppingError(Exception):
+    """SerpApi couldn't answer. The message is safe to show the user."""
+
+
+def _https(url: str) -> str:
+    parts = urlsplit(url)
+    if parts.scheme != "https" or not parts.hostname or parts.username or parts.password:
+        raise ValueError("must be a plain https:// link")
+    return url
+
+
+def _is_google_photo(host: str) -> bool:
+    return host.rstrip(".").lower() in GOOGLE_PHOTO_HOSTS and host_allowed(host)
+
+
+def _google_photo(url: str) -> str:
+    _https(url)
+    if not _is_google_photo(urlsplit(url).hostname or ""):
+        raise ValueError("photo must be on Google's image servers")
+    return url
+
+
+class Product(BaseModel):
+    """One Google Shopping result, as Google listed it."""
+
+    product_id: str = Field(pattern=re.compile(r"^\d{1,30}$"))
+    title: str = Field(min_length=1, max_length=300)
+    source: str = Field(min_length=1, max_length=120)  # the shop's name
+    price: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
+    original_price: str | None = Field(default=None, max_length=40)  # e.g. "US$350": listed in another currency
+    image: Annotated[str, Field(max_length=MAX_URL_LENGTH), AfterValidator(_google_photo)]
+    token: str = Field(min_length=1, max_length=4096)  # for looking up the shop link; never sent to the browser
+
+    @property
+    def local(self) -> bool:
+        """Listed in the country's own currency: a good sign it's a local shop."""
+        return self.original_price is None
+
+
+def _serpapi(params: dict, client: httpx2.Client | None = None) -> dict:
+    if not settings.serpapi_key.get_secret_value():
+        raise ShoppingError("Shopping search isn't set up (no SERPAPI_KEY)")
+    own_client = client is None
+    client = client or httpx2.Client(timeout=TIMEOUT_SECONDS)
+    try:
+        response = client.get(SERPAPI_URL, params={**params, "api_key": settings.serpapi_key.get_secret_value()})
+        body = response.json()
+    except (httpx2.HTTPError, ValueError):
+        # Not str(err): it can contain the URL, and the URL contains the key.
+        raise ShoppingError("Shopping search didn't answer. Try again.") from None
+    finally:
+        if own_client:
+            client.close()
+    if not isinstance(body, dict):
+        raise ShoppingError("Shopping search sent something unexpected")
+    error = body.get("error")
+    if isinstance(error, str):
+        if "hasn't returned any results" in error:
+            return {}  # SerpApi reports "no results" as an error
+        logger.warning("SerpApi error (status %s): %s", response.status_code, error[:200])
+        if "run out of searches" in error or response.status_code == 429:
+            raise ShoppingError("Nookmark's shopping searches are used up for now. Use the shop links.")
+        raise ShoppingError("Shopping search failed. Use the shop links.")
+    if response.status_code != 200:
+        raise ShoppingError("Shopping search failed. Use the shop links.")
+    return body
+
+
+def parse_products(body: dict) -> list[Product]:
+    """The usable results, in Google's order. Results that fail a check are left out."""
+    products, bad = [], 0
+    for item in body.get("shopping_results") or []:
+        if not isinstance(item, dict):
+            bad += 1
+            continue
+        alternative = item.get("alternative_price")
+        try:
+            price = item.get("extracted_price")
+            products.append(Product(
+                product_id=str(item.get("product_id", "")),
+                title=item.get("title") or "",
+                source=item.get("source") or "",
+                price=None if price is None else round(Decimal(str(price)), 2),
+                original_price=alternative.get("price") if isinstance(alternative, dict) else None,
+                image=item.get("thumbnail") or "",
+                token=item.get("immersive_product_page_token") or "",
+            ))
+        except (ValidationError, ArithmeticError, TypeError, ValueError):
+            bad += 1
+    if bad:
+        logger.info("Left out %d Google Shopping results that failed checks", bad)
+    return products
+
+
+def _reserve(db: Session, user: User) -> ShoppingCall:
+    call = ShoppingCall(user_id=user.id, created_at=now())
+    db.add(call)
+    db.commit()
+    try:
+        check_limit(db, user.id, DAY, settings.shopping_per_day,
+                    f"You've reached today's limit of {settings.shopping_per_day} shopping searches.",
+                    model=ShoppingCall)
+        check_limit(db, None, DAY, settings.shopping_all_users_per_day,
+                    "Nookmark has reached its daily shopping search limit. Use the shop links.",
+                    model=ShoppingCall)
+    except LimitReached:
+        release_call(db, call)
+        raise
+    return call
+
+
+def _cache_key(query: str, country: Country) -> str:
+    return f"{country.value}:{' '.join(query.lower().split())}"[:300]
+
+
+def _fresh(row) -> bool:
+    return row is not None and _aware(row.created_at) > now() - timedelta(hours=settings.shopping_cache_hours)
+
+
+def cached_products(db: Session, query: str, country: Country) -> list[Product] | None:
+    row = db.get(ShoppingCache, _cache_key(query, country))
+    if not _fresh(row):
+        return None
+    return [Product.model_validate(p) for p in json.loads(row.results)]
+
+
+def search(db: Session, user: User, query: str, country: Country,
+           client: httpx2.Client | None = None) -> list[Product]:
+    """Google Shopping results for `query` in the user's country: from the cache, or one paid search."""
+    cached = cached_products(db, query, country)
+    if cached is not None:
+        return cached
+    call = _reserve(db, user)
+    try:
+        body = _serpapi({"engine": "google_shopping", "q": query, "hl": "en", **WHERE[country]}, client)
+    except ShoppingError:
+        release_call(db, call)  # not charged
+        raise
+    products = parse_products(body)
+    db.merge(ShoppingCache(key=_cache_key(query, country), created_at=now(),
+                           results=json.dumps([p.model_dump(mode="json") for p in products])))
+    db.commit()
+    return products
+
+
+def shop_link(db: Session, user: User, query: str, country: Country, product_id: str,
+              client: httpx2.Client | None = None) -> str | None:
+    """The shop's own page for a product from a cached search, or None if there isn't one.
+    Raises KeyError if that product wasn't in a (still cached) search."""
+    key = f"{country.value}:{product_id}"
+    row = db.get(ShoppingLink, key)
+    if row is not None:
+        return row.url
+    product = next((p for p in cached_products(db, query, country) or [] if p.product_id == product_id), None)
+    if product is None:
+        raise KeyError(product_id)
+    call = _reserve(db, user)
+    try:
+        body = _serpapi({"engine": "google_immersive_product", "page_token": product.token}, client)
+    except ShoppingError:
+        release_call(db, call)
+        raise
+    url = pick_store_link(body, product.source)
+    if url:
+        db.merge(ShoppingLink(key=key, url=url, created_at=now()))
+        db.commit()
+    return url
+
+
+def pick_store_link(body: dict, source: str) -> str | None:
+    """The link of the shop the result came from (same name), else the first shop's."""
+    stores = (body.get("product_results") or {}).get("stores") or []
+    links = []
+    for store in stores:
+        if not isinstance(store, dict) or not isinstance(store.get("link"), str):
+            continue
+        link = store["link"]
+        try:
+            _https(link)
+        except ValueError:
+            continue
+        if len(link) > MAX_URL_LENGTH:
+            continue
+        if store.get("name") == source:
+            return link
+        links.append(link)
+    return links[0] if links else None

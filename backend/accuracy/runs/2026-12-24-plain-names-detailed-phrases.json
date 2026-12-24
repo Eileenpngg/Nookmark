@@ -1,0 +1,18 @@
+{
+  "label": "plain-names-detailed-phrases",
+  "date": "2026-12-24T11:02:27",
+  "model": "qwen/qwen3.8-27b",
+  "settings_hash": "6b54d896c2b9",
+  "cases": 20,
+  "skipped_unlabelled": 0,
+  "answered": 20,
+  "errors": 0,
+  "type_accuracy_pct": 95.0,
+  "phrase1_hit_pct": 80.0,
+  "any_phrase_hit_pct": 95.0,
+  "brand_scored": 20,
+  "brand_correct": 19,
+  "brand_missed": 0,
+  "brand_wrong": 1,
+  "brand_invented": 0
+}

@@ -13,10 +13,11 @@ from app.export import build_workbook
 from app.fetch import fetch_details
 from app.images import MAX_UPLOAD_BYTES, InvalidImage, prepare_image
 from app.links import InvalidLink, parse_link
+from app.matching import TOP
 from app.models import Item, User
 from app.routers.boards import get_board_or_404, touch
 from app.safe_fetch import PhotoRefused, fetch_photo
-from app.schemas import ItemCreate, ItemRead, ItemUpdate, PhotoLink
+from app.schemas import ItemCreate, ItemRead, ItemUpdate, MatchStep, PhotoLink
 from app.vision import Identification
 
 router = APIRouter(prefix="/items", tags=["items"])
@@ -75,11 +76,17 @@ def create_item_from_screenshot(
     price: Annotated[str | None, Form()] = None,
     currency: Annotated[str | None, Form()] = None,
     shop_url: Annotated[str | None, Form()] = None,
+    # How the user found this product: picked from Nookmark's top matches, or on their own.
+    match_step: Annotated[MatchStep | None, Form()] = None,
+    match_rank: Annotated[int | None, Form(ge=1, le=TOP)] = None,
 ) -> ItemRead:
     """Save a product: the screenshot it was identified from (kept private) and, normally, the
     shop product page the user chose for it. Optionally onto one of their boards."""
     if board_id is not None:
         get_board_or_404(board_id, user, db)
+    if (match_step == "ranked") != (match_rank is not None):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            "match_rank goes with match_step 'ranked', and only with it")
     sent = {k: v for k, v in {"title": title, "price": price, "currency": currency,
                               "shop_url": shop_url}.items() if v not in (None, "")}
     try:
@@ -114,6 +121,7 @@ def create_item_from_screenshot(
         title=shop.title, price=shop.price,
         shop_url=str(shop.shop_url) if shop.shop_url else None,
         image=jpeg, has_image=True,
+        match_step=match_step, match_rank=match_rank,
     )
     db.add(item)
     touch(db, board_id)
