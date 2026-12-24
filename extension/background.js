@@ -8,7 +8,7 @@ const OPTIONS_PAGE = chrome.runtime.getURL("options.html");
 // Clicking the toolbar icon grants activeTab for this tab, then we inject the selector.
 chrome.action.onClicked.addListener(async (tab) => {
   try {
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["content.js"] });
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["reader.js", "content.js"] });
   } catch (err) {
     // chrome:// pages and the Web Store can't be scripted.
     console.warn("Nookmark can't run on this page:", err);
@@ -70,6 +70,26 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   if (message.type === "getFind") {
     getFind().then((find) => sendResponse({ ok: true, find: find && summary(find) }));
+    return true;
+  }
+
+  if (message.type === "rankResults") {
+    rankResults(message.candidates).then(sendResponse);
+    return true;
+  }
+
+  if (message.type === "googleMatches") {
+    googleMatches(message).then(sendResponse);
+    return true;
+  }
+
+  if (message.type === "openGoogleMatch") {
+    openGoogleMatch(message, sender).then(sendResponse);
+    return true;
+  }
+
+  if (message.type === "pickMatch") {
+    pickMatch(message).then(sendResponse);
     return true;
   }
 
@@ -135,6 +155,102 @@ async function getFind() {
 // What the product page panel needs: not the screenshot itself.
 const summary = (find) => ({ identification: find.identification, country: find.country, at: find.at });
 
+// Compare the results on a shop's search page with the screenshot. The screenshot goes from
+// here to the backend; the shop's page never sees it.
+const MAX_CANDIDATES = 30;
+
+async function rankResults(candidates) {
+  const find = await getFind();
+  if (!find) return { ok: false, error: "That find has expired. Box the item in the reel again." };
+  if (!Array.isArray(candidates) || candidates.length === 0) {
+    return { ok: false, error: "No results found on this page" };
+  }
+  const form = new FormData();
+  form.append("image", await (await fetch(find.imageDataUrl)).blob(), "screenshot.jpg");
+  form.append("candidates", JSON.stringify(candidates.slice(0, MAX_CANDIDATES)));
+  const description = describe(find.identification);
+  if (description) form.append("description", description); // e.g. "cream ceramic Vase"
+  return post("/matches", form);
+}
+
+// What was identified, in a few words, so the ranking also favours photos of that kind of
+// item (not just whatever else was in the box).
+function describe(identification) {
+  const parts = [identification?.colour, identification?.material, identification?.item_name];
+  return parts.filter((p) => typeof p === "string" && p.trim()).join(" ").slice(0, 200);
+}
+
+// ---------- Top matches straight after identifying, in the reel's panel ----------
+// The backend searches Google Shopping for the item (in your country) and ranks the results
+// by photo and description. Names, shops and prices are Google's listing.
+async function googleMatches({ localOnly }) {
+  const find = await getFind();
+  if (!find) return { ok: false, error: "That find has expired. Box the item in the reel again." };
+  const form = new FormData();
+  form.append("image", await (await fetch(find.imageDataUrl)).blob(), "screenshot.jpg");
+  form.append("query", find.identification.item_name);
+  form.append("country", find.country);
+  const description = describe(find.identification);
+  if (description) form.append("description", description);
+  form.append("local_only", localOnly ? "true" : "false");
+  const ranked = await post("/shopping/matches", form);
+  // To see this: chrome://extensions → Nookmark → "service worker" → Console.
+  if (ranked.ok) console.info("Nookmark Google matches:", ranked.result.matches.map(
+    (m) => `${m.score} (photo ${m.photo_score}, text ${m.text_score}) ${m.source}: ${m.title}`));
+  return ranked;
+}
+
+// Open one of the Google matches on its shop's own site. Google lists only its own page;
+// the backend looks up the shop's link (that costs a search, so only when you open one).
+async function openGoogleMatch({ productId, rank, image }, sender) {
+  const find = await getFind();
+  if (!find) return { ok: false, error: "That find has expired. Box the item in the reel again." };
+  if (typeof productId !== "string" || !/^\d{1,30}$/.test(productId)) return { ok: false, error: "Not a match" };
+  if (!Number.isInteger(rank) || rank < 1 || rank > 3) return { ok: false, error: "Not a match" };
+  const form = new FormData();
+  form.append("query", find.identification.item_name);
+  form.append("country", find.country);
+  form.append("product_id", productId);
+  const reply = await post("/shopping/link", form);
+  if (!reply.ok) return reply;
+  const url = reply.result.url;
+  if (typeof url !== "string" || !url.startsWith("https://")) return { ok: false, error: "No shop link" };
+  // Remember the pick: saving that product records that Nookmark found it, and if the shop's
+  // own photo can't be used, Google's photo of it is.
+  const photo = typeof image === "string" && image.startsWith("https://") ? image.slice(0, 2048) : null;
+  await chrome.storage.session.set({ find: { ...find, picked: { key: productKey(url), rank, photo } } });
+  await chrome.tabs.create({ url, windowId: sender.tab.windowId, openerTabId: sender.tab.id });
+  return { ok: true };
+}
+
+// One shop product, however its link is written: shops add tracking bits and the search
+// page link can differ from the product page's own address.
+function productKey(url) {
+  let u;
+  try {
+    u = new URL(url);
+  } catch {
+    return null;
+  }
+  const shopee = u.pathname.match(/-i\.(\d+)\.(\d+)/) || u.pathname.match(/^\/product\/(\d+)\/(\d+)/);
+  if (/(^|\.)shopee\./.test(u.hostname) && shopee) return `shopee:${shopee[1]}.${shopee[2]}`;
+  const lazada = u.pathname.match(/-i(\d+)(?:-s\d+)?\.html/);
+  if (/(^|\.)lazada\./.test(u.hostname) && lazada) return `lazada:${lazada[1]}`;
+  const ikea = u.pathname.match(/\/p\/[^/]*?-(s?\d{8})\/?$/);
+  if (/(^|\.)ikea\.com$/.test(u.hostname) && ikea) return `ikea:${ikea[1]}`;
+  return `${u.hostname}${u.pathname}`.replace(/\/$/, "");
+}
+
+// The user opened one of our top matches: remember which, so saving it can record that
+// Nookmark's ranking found it (for accuracy stats).
+async function pickMatch({ url, rank }) {
+  const find = await getFind();
+  const key = typeof url === "string" ? productKey(url) : null;
+  if (!find || !key || !Number.isInteger(rank) || rank < 1 || rank > 3) return { ok: false };
+  await chrome.storage.session.set({ find: { ...find, picked: { key, rank } } });
+  return { ok: true };
+}
+
 async function saveProduct({ boardId, photoUrl, shop }) {
   const find = await getFind();
   if (!find) return { ok: false, error: "That find has expired. Box the item in the reel again." };
@@ -148,15 +264,26 @@ async function saveProduct({ boardId, photoUrl, shop }) {
   for (const key of ["title", "price", "currency", "shop_url"]) {
     if (typeof shop?.[key] === "string" && shop[key]) form.append(key, shop[key].slice(0, 2048));
   }
+  // Ranked: it's the product the user opened from our top matches. Manual: they found it.
+  const picked = find.picked && find.picked.key === productKey(shop?.shop_url);
+  form.append("match_step", picked ? "ranked" : "manual");
+  if (picked) form.append("match_rank", String(find.picked.rank));
   const saved = await post("/items/screenshot", form);
   if (!saved.ok) return saved;
   await chrome.storage.session.remove("find"); // saved: don't offer it again
 
-  // The backend downloads the photo, and only from the shops' own image servers.
+  // The backend downloads the photo, and only from known image servers (Shopee, Lazada,
+  // IKEA, Google Shopping). Other shops' photos are refused: then, if this is the Google
+  // match you opened, Google's photo of the same product is used instead.
+  const addPhoto = (url) => request("POST", `/items/${saved.result.id}/photo`, { url: url.slice(0, 2048) });
   let photoError = "No product photo on this page.";
   if (typeof photoUrl === "string" && photoUrl.startsWith("https://")) {
-    const photo = await request("POST", `/items/${saved.result.id}/photo`, { url: photoUrl.slice(0, 2048) });
+    const photo = await addPhoto(photoUrl);
     photoError = photo.ok ? null : photo.error;
+  }
+  if (photoError && picked && find.picked.photo) {
+    const photo = await addPhoto(find.picked.photo);
+    if (photo.ok) photoError = null;
   }
   return { ok: true, item: saved.result, photoError };
 }

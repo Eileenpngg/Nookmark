@@ -1,6 +1,8 @@
 // Injected into the current tab when the user clicks the Nookmark icon.
 // On a reel: drag a box → screenshot + crop (stays on this computer) → preview → Confirm →
-// what the item is, with shop search links. Nothing leaves the browser until Confirm.
+// what the item is, the 3 closest Google Shopping matches from any shop, and the Shopee,
+// Lazada and IKEA search links. Nothing leaves the browser until Confirm.
+// On a shop's search page: the 3 results whose photo looks most like your screenshot.
 // On a shop's product page: save that product (its photo, price and link) for the item you
 // found, onto a board. Items are only ever saved from a product page, never from a screenshot.
 (() => {
@@ -11,6 +13,9 @@
   }
 
   const MIN_SIZE = 20; // px: ignore accidental clicks
+  const MAX_RESULTS = 30; // the backend's limit
+  // From reader.js, injected just before this file.
+  const { isShopSite, readSearchResults, parsePrice, siteCurrency } = globalThis.__nookmarkReader;
   const host = document.createElement("div");
   // The host itself lets clicks through; only the drawing layer and panel catch them.
   host.style.cssText = "position:fixed;inset:0;z-index:2147483647;pointer-events:none;";
@@ -18,7 +23,9 @@
   // Styles via a constructed stylesheet: a <style> tag can be blocked by strict pages (CSP).
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(`
-      * { box-sizing: border-box; font: 14px/1.4 system-ui, sans-serif; }
+      * { box-sizing: border-box; }
+      .hint, .panel { font: 14px/1.4 system-ui, sans-serif; }
+      button, input, select { font: inherit; }
       .layer { position: fixed; inset: 0; cursor: crosshair; background: rgba(0,0,0,.25); }
       .box { position: fixed; border: 2px solid #fff; box-shadow: 0 0 0 9999px rgba(0,0,0,.45); display: none; }
       .hint, .panel { position: fixed; background: #fff; color: #222; border-radius: 10px;
@@ -37,7 +44,63 @@
       .name { font-weight: 600; font-size: 16px; }
       .muted { color: #666; }
       .error { color: #b00020; }
-      a { color: #2f6b4f; }`);
+      a { color: #2f6b4f; }
+      .match { display: flex; gap: 10px; align-items: center; margin-top: 8px; padding: 8px;
+        border: 1px solid #e3e3e3; border-radius: 8px; color: #222; text-decoration: none; }
+      .match:hover, .match:focus { border-color: #2f6b4f; }
+      .match img { width: 64px; height: 64px; max-height: none; object-fit: cover; margin: 0; flex: none; }
+      .match .rank { flex: none; width: 22px; height: 22px; border-radius: 50%; background: #2f6b4f;
+        color: #fff; display: grid; place-items: center; font-size: 12px; }
+      .match > span:last-child { display: flex; flex-direction: column; min-width: 0; }
+      .match .title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+      /* Results view */
+      .panel.results { width: 360px; padding: 0; border-radius: 14px; border: 1px solid #e6e6e1;
+        background: #fbfbf9; }
+      .results .head { padding: 16px 16px 12px; background: #fff; border-bottom: 1px solid #eeeee9; }
+      .eyebrow { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #2f6b4f; font-weight: 600; }
+      .results .name { font-size: 18px; font-weight: 650; margin-top: 2px; text-transform: capitalize; }
+      .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+      .chip { font-size: 12px; padding: 2px 9px; border-radius: 999px; background: #eef4f0; color: #2f6b4f; }
+      .results .body { padding: 12px 16px 16px; }
+      .section-head { display: flex; justify-content: space-between; align-items: center; }
+      .section-title { font-weight: 600; font-size: 13px; }
+      .switch { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12px; color: #555; cursor: pointer; }
+      .switch input { appearance: none; width: 30px; height: 18px; margin: 0; padding: 0; border: none;
+        border-radius: 999px; background: #d6d6d0; position: relative; cursor: pointer; transition: background .15s; }
+      .switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px;
+        border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: left .15s; }
+      .switch input:checked { background: #2f6b4f; }
+      .switch input:checked::after { left: 14px; }
+      .switch input:disabled { opacity: .5; }
+      .card { display: flex; gap: 12px; align-items: stretch; width: 100%; margin-top: 8px; padding: 8px;
+        background: #fff; border: 1px solid #ebebe6; border-radius: 12px; text-align: left; color: #222;
+        cursor: pointer; transition: box-shadow .15s, transform .15s, border-color .15s; }
+      .card:hover, .card:focus-visible { border-color: #2f6b4f; box-shadow: 0 4px 14px rgba(0,0,0,.08);
+        transform: translateY(-1px); outline: none; }
+      .card:disabled { opacity: .6; transform: none; }
+      .thumb { position: relative; flex: none; width: 76px; height: 76px; }
+      .thumb img { width: 76px; height: 76px; max-height: none; margin: 0; object-fit: cover;
+        border-radius: 9px; background: #f1f1ed; }
+      .thumb .rank { position: absolute; top: -6px; left: -6px; width: 22px; height: 22px; border-radius: 50%;
+        background: #2f6b4f; color: #fff; display: grid; place-items: center; font-size: 12px; font-weight: 600;
+        border: 2px solid #fff; }
+      .info { display: flex; flex-direction: column; justify-content: space-between; min-width: 0; flex: 1; }
+      .info .title { font-size: 13px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical; overflow: hidden; }
+      .price { font-size: 15px; font-weight: 700; color: #1d1d1b; }
+      .meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; color: #777; }
+      .badge { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: #fdf1e1; color: #9a5b12; }
+      .note { font-size: 12px; color: #888; margin: 8px 0 0; }
+      .skeleton { height: 94px; margin-top: 8px; border-radius: 12px;
+        background: linear-gradient(90deg, #efefea 25%, #f7f7f3 50%, #efefea 75%); background-size: 200% 100%;
+        animation: shimmer 1.2s infinite linear; }
+      @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+      .pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+      .pill { font-size: 12px; padding: 4px 10px; border-radius: 999px; border: 1px solid #dcdcd5; background: #fff;
+        color: #333; text-decoration: none; }
+      .pill:hover { border-color: #2f6b4f; color: #2f6b4f; }
+      .divider { height: 1px; background: #eeeee9; margin: 14px 0 10px; }
+      .results .row button { flex: 1; }`);
   root.adoptedStyleSheets = [sheet];
   root.innerHTML = `
     <div class="layer"></div>
@@ -52,6 +115,7 @@
   document.documentElement.append(host);
 
   function startSelect() {
+    panel.classList.remove("results"); // the results view has its own layout
     layer.style.display = "";
     hint.style.display = "";
     box.style.display = "none";
@@ -154,27 +218,93 @@
     if (!reply?.ok) return showError(reply?.error || "Something went wrong");
     // Remembered by the service worker (not this page) until you save it from a product page.
     await chrome.runtime.sendMessage({ type: "rememberFind", imageDataUrl, country, identification: reply.result.identification });
-    showResult(reply.result);
+    showResult(reply.result, country);
   }
 
-  function showResult({ identification: item, search_links: links }) {
-    const details = [item.colour, item.material, item.style].filter(Boolean).join(" · ");
+  function showResult({ identification: item, search_links: links }, country) {
+    const chips = [item.product_type, item.colour, item.material, item.style, item.brand]
+      .filter(Boolean).map((text) => el("span", { className: "chip" }, text));
+    const google = googleSection(country);
+    panel.classList.add("results");
     panel.replaceChildren(
-      el("div", { className: "name" }, item.item_name),
-      el("div", { className: "muted" }, `${item.product_type}${item.brand ? ` · ${item.brand}` : ""}`),
-      el("div", {}, details),
-      item.found ? "" : el("p", { className: "error" }, "Not sure this is a product. Try a tighter box."),
-      el("p", {}, "Find it in a shop:"),
-      el("div", { className: "row" }, ...links.filter(isSafeLink).map((l) =>
-        el("a", { href: l.url, target: "_blank", rel: "noopener noreferrer" }, l.shop))),
-      el("p", { className: "muted" },
-        "Open the product you want, then click Nookmark on its page to save it with the shop's photo and price."),
-      el("div", { className: "row" },
-        el("button", { onclick: reselect }, "Select another"),
-        el("button", { onclick: close }, "Done"),
-      ),
+      el("div", { className: "head" },
+        el("div", { className: "eyebrow" }, "Nookmark found"),
+        el("div", { className: "name" }, item.item_name),
+        el("div", { className: "chips" }, ...chips),
+        item.found ? "" : el("p", { className: "error" }, "Not sure this is a product. Try a tighter box.")),
+      el("div", { className: "body" },
+        google.node,
+        el("div", { className: "divider" }),
+        el("div", { className: "section-title" }, "Or search a shop"),
+        el("div", { className: "pills" }, ...links.filter(isSafeLink).map((link) =>
+          el("a", { className: "pill", href: link.url, target: "_blank", rel: "noopener noreferrer" }, `${link.shop} ↗`))),
+        el("p", { className: "note" }, "Open the one you want, then click Nookmark on its page to save it."),
+        el("div", { className: "row" },
+          el("button", { onclick: reselect }, "Select another"),
+          el("button", { className: "primary", onclick: close }, "Done"))),
     );
     hint.textContent = "Drag again to select another item";
+    google.load();
+  }
+
+  // "S$1,212.00" / "RM 89.90": the currency the way shoppers there write it.
+  function money(amount, currency) {
+    const number = Number(amount).toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return { SGD: `S$${number}`, MYR: `RM ${number}` }[currency] || `${currency} ${number}`;
+  }
+
+  // Google Shopping: the 3 results that look most like the item, from any shop. A switch
+  // keeps only shops listing in your country's currency (switching reuses the same search).
+  function googleSection(country) {
+    const place = country === "MY" ? "Malaysia" : "Singapore";
+    const list = el("div", {});
+    const localOnly = el("input", { type: "checkbox", onchange: () => load() });
+    const node = el("div", {},
+      el("div", { className: "section-head" },
+        el("span", { className: "section-title" }, "Closest matches"),
+        el("label", { className: "switch", title: `Only shops listing in ${place}'s currency` },
+          localOnly, `${place} shops only`)),
+      list);
+    const say = (text) => list.replaceChildren(el("p", { className: "note" }, text));
+    const load = async () => {
+      localOnly.disabled = true;
+      list.replaceChildren(...[1, 2, 3].map(() => el("div", { className: "skeleton" })));
+      const reply = await chrome.runtime.sendMessage({ type: "googleMatches", localOnly: localOnly.checked });
+      localOnly.disabled = false;
+      if (!reply?.ok) return say(reply?.error || "Couldn't search");
+      const { matches, found, local } = reply.result;
+      if (!matches.length) {
+        return say(localOnly.checked && found ? `None of the ${found} results are listed in ${place}'s currency.`
+          : "No matches found. Try the shop searches below.");
+      }
+      list.replaceChildren(...matches.map(googleMatch),
+        el("p", { className: "note" }, `Ranked from ${localOnly.checked ? local : found} Google Shopping results.`));
+    };
+    return { node, load };
+  }
+
+  // One Google match. It opens on the shop's own site in a new tab (looked up when clicked).
+  function googleMatch(match) {
+    const meta = el("span", { className: "meta" }, el("span", {}, match.source),
+      match.local ? "" : el("span", { className: "badge", title: "The shop lists it in another currency: often an overseas shop" },
+        `Listed as ${match.original_price}`));
+    const card = el("button", {
+      className: "card",
+      onclick: async () => {
+        card.disabled = true;
+        const reply = await chrome.runtime.sendMessage({
+          type: "openGoogleMatch", productId: match.product_id, rank: match.rank, image: match.image });
+        card.disabled = false;
+        if (!reply?.ok) meta.replaceChildren(el("span", { className: "error" }, reply?.error || "Couldn't open it"));
+      },
+    },
+    el("span", { className: "thumb" }, el("img", { src: match.image, alt: "" }),
+      el("span", { className: "rank" }, String(match.rank))),
+    el("span", { className: "info" },
+      el("span", { className: "title" }, match.title),
+      el("span", { className: "price" }, match.price == null ? "Price on its page" : money(match.price, match.currency)),
+      meta));
+    return card;
   }
 
   // Fill the board list; the board used last time is picked first. The last choice,
@@ -228,6 +358,7 @@
   }
 
   function showError(message) {
+    panel.classList.remove("results");
     panel.replaceChildren(
       el("p", { className: "error" }, message),
       el("div", { className: "row" }, el("button", { onclick: reselect }, "Try again"), el("button", { onclick: close }, "Cancel")),
@@ -311,27 +442,12 @@
     return prices.size === 1 ? [...prices][0] : null;
   }
 
-  // When the page doesn't say, the shop's country site does.
-  function siteCurrency() {
-    const host = location.hostname;
-    if (/(^|\.)(lazada|shopee)\.sg$/.test(host)) return "SGD";
-    if (/(^|\.)(lazada|shopee)\.com\.my$/.test(host)) return "MYR";
-    return null;
-  }
-
   function findProduct(node) {
     if (Array.isArray(node)) return node.map(findProduct).find(Boolean) || null;
     if (!node || typeof node !== "object") return null;
     const types = [node["@type"]].flat();
     if (types.includes("Product")) return node;
     return findProduct(node["@graph"] || null);
-  }
-
-  // "S$1,299.00" → 1299, "14.9" → 14.9. Null if there's no usable number.
-  function parsePrice(value) {
-    if (value == null) return null;
-    const number = parseFloat(String(value).replace(/[^\d.]/g, ""));
-    return Number.isFinite(number) && number >= 0 ? number : null;
   }
 
   // On a product page: save it for the item you found in a reel.
@@ -414,6 +530,63 @@
     );
   }
 
+  async function showSearch(results) {
+    layer.style.display = "none";
+    hint.style.display = "none";
+    panel.replaceChildren(el("p", { className: "muted" }, "Loading…"));
+    panel.style.display = "block";
+    const reply = await chrome.runtime.sendMessage({ type: "getFind" });
+    if (!reply?.find) {
+      return panel.replaceChildren(
+        el("p", {}, "No recent find. Box the item in a reel first, then come back to these results."),
+        el("div", { className: "row" },
+          el("button", { onclick: startSelect }, "Select an item on this page"),
+          el("button", { onclick: close }, "Cancel")),
+      );
+    }
+    const item = reply.find.identification.item_name;
+    panel.replaceChildren(el("p", { className: "muted" },
+      `Comparing ${results.length} results with your ${item}…`));
+    const ranked = await chrome.runtime.sendMessage({ type: "rankResults", candidates: results });
+    if (!ranked?.ok) return showError(ranked?.error || "Couldn't compare the results");
+
+    const { matches, compared } = ranked.result;
+    const viewMore = el("div", { className: "row" },
+      el("button", { className: "primary", onclick: close }, "View more results"));
+    if (!matches.length) {
+      return panel.replaceChildren(
+        el("p", {}, "Couldn't load the photos of these results to compare them."),
+        el("p", { className: "muted" }, "Open a product yourself, then click Nookmark on its page to save it."),
+        viewMore,
+      );
+    }
+    panel.replaceChildren(
+      el("div", { className: "name" }, `Closest to your ${item}`),
+      el("p", { className: "muted" }, `By photo, out of ${compared} results on screen.`),
+      ...matches.filter(isSafeLink).map(matchLink),
+      el("p", { className: "muted" },
+        "Not here? Scroll for more results and click Nookmark to compare again, "
+        + "or open any product and click Nookmark on its page to save it."),
+      viewMore,
+    );
+  }
+
+  // On a shop's search page: opens the product page in this tab. Remembers which match it
+  // was, so saving it there can record that Nookmark's ranking found it.
+  function matchLink(match) {
+    const open = async (e) => {
+      e.preventDefault();
+      await chrome.runtime.sendMessage({ type: "pickMatch", url: match.url, rank: match.rank });
+      location.assign(match.url);
+    };
+    const price = match.price == null ? "Price on its page" : `${match.currency} ${match.price}`;
+    return el("a", { className: "match", href: match.url, onclick: open },
+      el("span", { className: "rank" }, String(match.rank)),
+      el("img", { src: match.image, alt: "" }),
+      el("span", {}, el("span", { className: "title" }, match.title), el("span", { className: "muted" }, price)),
+    );
+  }
+
   function alertInPanel(message) {
     panel.querySelector(".error")?.remove();
     panel.append(el("p", { className: "error" }, message));
@@ -431,9 +604,12 @@
   }
   window.__nookmark = { close };
 
-  // On a shop's product page, offer to save it; anywhere else, start box-selecting.
+  // On a shop's product page, offer to save it; on its search results, compare them;
+  // anywhere else, start box-selecting.
   const productOnPage = readProduct();
+  const resultsOnPage = !productOnPage && isShopSite() ? readSearchResults(MAX_RESULTS) : [];
   if (productOnPage) showProduct(productOnPage);
+  else if (resultsOnPage.length >= 2) showSearch(resultsOnPage);
   else startSelect();
 
   // Small DOM helper. Text always goes in as text, never as HTML.
