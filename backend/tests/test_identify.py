@@ -35,6 +35,17 @@ def test_identify_returns_details_and_country_links(client, monkeypatch):
     assert "https://shopee.sg/search?keyword=rattan%20floor%20lamp" in urls
 
 
+def test_shop_searches_use_the_item_name_not_the_detailed_phrase(client, monkeypatch):
+    vase = FOUND.model_copy(update={"item_name": "Ceramic Vase",
+                                    "search_phrases": ["cream ceramic vase with handles"]})
+    monkeypatch.setattr("app.routers.identify.identify", lambda jpeg: vase)
+
+    urls = [link["url"] for link in post(client, country="SG").json()["search_links"]]
+
+    assert "https://shopee.sg/search?keyword=Ceramic%20Vase" in urls
+    assert not any("handles" in url for url in urls)
+
+
 def test_identify_rejects_unknown_country(client):
     assert post(client, country="US").status_code == 422
 

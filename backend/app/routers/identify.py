@@ -63,5 +63,9 @@ def identify_item(
 
     return IdentifyResult(
         identification=result,
-        search_links=build_search_links(result.search_phrases[0], country),
+        # The shop searches use the item's name ("ceramic vase"), not the detailed first phrase
+        # ("cream ceramic vase with handles"): extra words make shops match the wrong thing
+        # (handles → pails; IKEA SG had 1 result, a basket). Search broadly, then the photo
+        # ranking picks the close ones. Seen Dec 2026.
+        search_links=build_search_links(result.item_name, country),
     )
