@@ -180,6 +180,15 @@ function describe(identification) {
   return parts.filter((p) => typeof p === "string" && p.trim()).join(" ").slice(0, 200);
 }
 
+// What to search Google Shopping for: the most detailed search phrase ("green ceramic bubble
+// vase"), not the short item name ("glass vase"), which suits a shop's own search better. Falls
+// back to the name. Opening a match looks it up in the cached search by this same text.
+function googleQuery(identification) {
+  const phrase = identification?.search_phrases?.[0];
+  if (typeof phrase === "string" && phrase.trim().length >= 2) return phrase.trim().slice(0, 100);
+  return identification.item_name;
+}
+
 // ---------- Top matches straight after identifying, in the reel's panel ----------
 // The backend searches Google Shopping for the item (in your country) and ranks the results
 // by photo and description. Names, shops and prices are Google's listing.
@@ -188,7 +197,7 @@ async function googleMatches({ localOnly }) {
   if (!find) return { ok: false, error: "That find has expired. Box the item in the reel again." };
   const form = new FormData();
   form.append("image", await (await fetch(find.imageDataUrl)).blob(), "screenshot.jpg");
-  form.append("query", find.identification.item_name);
+  form.append("query", googleQuery(find.identification));
   form.append("country", find.country);
   const description = describe(find.identification);
   if (description) form.append("description", description);
@@ -208,7 +217,7 @@ async function openGoogleMatch({ productId, rank, image }, sender) {
   if (typeof productId !== "string" || !/^\d{1,30}$/.test(productId)) return { ok: false, error: "Not a match" };
   if (!Number.isInteger(rank) || rank < 1 || rank > 3) return { ok: false, error: "Not a match" };
   const form = new FormData();
-  form.append("query", find.identification.item_name);
+  form.append("query", googleQuery(find.identification));
   form.append("country", find.country);
   form.append("product_id", productId);
   const reply = await post("/shopping/link", form);

@@ -16,7 +16,7 @@ from app.usage import LimitReached
 
 router = APIRouter(prefix="/shopping", tags=["shopping"])
 
-Query = Annotated[str, Form(min_length=2, max_length=100, description="What to search for: the identified item name")]
+Query = Annotated[str, Form(min_length=2, max_length=100, description="What to search for: the most detailed search phrase")]
 
 
 class ShoppingMatch(BaseModel):
