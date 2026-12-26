@@ -88,6 +88,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  if (message.type === "visualMatches") {
+    visualMatches().then(sendResponse);
+    return true;
+  }
+
+  if (message.type === "openVisualMatch") {
+    openVisualMatch(message, sender).then(sendResponse);
+    return true;
+  }
+
   if (message.type === "pickMatch") {
     pickMatch(message).then(sendResponse);
     return true;
@@ -227,8 +237,39 @@ async function openGoogleMatch({ productId, rank, image }, sender) {
   // Remember the pick: saving that product records that Nookmark found it, and if the shop's
   // own photo can't be used, Google's photo of it is.
   const photo = typeof image === "string" && image.startsWith("https://") ? image.slice(0, 2048) : null;
-  await chrome.storage.session.set({ find: { ...find, picked: { key: productKey(url), rank, photo } } });
+  await chrome.storage.session.set({ find: { ...find, picked: { key: productKey(url), rank, photo, step: "ranked" } } });
   await chrome.tabs.create({ url, windowId: sender.tab.windowId, openerTabId: sender.tab.id });
+  return { ok: true };
+}
+
+// ---------- Visual search: products that look like the screenshot (Google Lens) ----------
+// The backend sends the screenshot to Google Lens (through SerpApi) once per screenshot, so
+// asking again for the same item is free.
+async function visualMatches() {
+  const find = await getFind();
+  if (!find) return { ok: false, error: "That find has expired. Box the item in the reel again." };
+  const form = new FormData();
+  form.append("image", await (await fetch(find.imageDataUrl)).blob(), "screenshot.jpg");
+  form.append("country", find.country);
+  const found = await post("/shopping/visual", form);
+  if (!found.ok) return found;
+  console.info("Nookmark visual matches:", found.result.matches.map((m) => `${m.source}: ${m.title}`));
+  // Kept here, so opening one goes only to a link the backend returned (not whatever the
+  // page asks for).
+  const visual = found.result.matches.map(({ link, image }) => ({ link, image }));
+  await chrome.storage.session.set({ find: { ...find, visual } });
+  return found;
+}
+
+// Open a visual match by its rank: Lens already gives the shop's own page, so no lookup.
+async function openVisualMatch({ rank }, sender) {
+  const find = await getFind();
+  if (!find) return { ok: false, error: "That find has expired. Box the item in the reel again." };
+  const match = Number.isInteger(rank) && rank >= 1 && rank <= 3 ? find.visual?.[rank - 1] : null;
+  if (typeof match?.link !== "string" || !match.link.startsWith("https://")) return { ok: false, error: "Not a match" };
+  const photo = typeof match.image === "string" && match.image.startsWith("https://") ? match.image : null;
+  await chrome.storage.session.set({ find: { ...find, picked: { key: productKey(match.link), rank, photo, step: "visual" } } });
+  await chrome.tabs.create({ url: match.link, windowId: sender.tab.windowId, openerTabId: sender.tab.id });
   return { ok: true };
 }
 
@@ -256,7 +297,7 @@ async function pickMatch({ url, rank }) {
   const find = await getFind();
   const key = typeof url === "string" ? productKey(url) : null;
   if (!find || !key || !Number.isInteger(rank) || rank < 1 || rank > 3) return { ok: false };
-  await chrome.storage.session.set({ find: { ...find, picked: { key, rank } } });
+  await chrome.storage.session.set({ find: { ...find, picked: { key, rank, step: "ranked" } } });
   return { ok: true };
 }
 
@@ -273,9 +314,10 @@ async function saveProduct({ boardId, photoUrl, shop }) {
   for (const key of ["title", "price", "currency", "shop_url"]) {
     if (typeof shop?.[key] === "string" && shop[key]) form.append(key, shop[key].slice(0, 2048));
   }
-  // Ranked: it's the product the user opened from our top matches. Manual: they found it.
+  // Ranked / visual: it's the product the user opened from our text-search or visual-search
+  // matches. Manual: they found it.
   const picked = find.picked && find.picked.key === productKey(shop?.shop_url);
-  form.append("match_step", picked ? "ranked" : "manual");
+  form.append("match_step", picked ? (find.picked.step === "visual" ? "visual" : "ranked") : "manual");
   if (picked) form.append("match_rank", String(find.picked.rank));
   const saved = await post("/items/screenshot", form);
   if (!saved.ok) return saved;
@@ -283,7 +325,7 @@ async function saveProduct({ boardId, photoUrl, shop }) {
 
   // The backend downloads the photo, and only from known image servers (Shopee, Lazada,
   // IKEA, Google Shopping). Other shops' photos are refused: then, if this is the Google
-  // match you opened, Google's photo of the same product is used instead.
+  // match you opened (text or visual search), Google's photo of the same product is used instead.
   const addPhoto = (url) => request("POST", `/items/${saved.result.id}/photo`, { url: url.slice(0, 2048) });
   let photoError = "No product photo on this page.";
   if (typeof photoUrl === "string" && photoUrl.startsWith("https://")) {

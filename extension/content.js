@@ -99,6 +99,10 @@
       .pill { font-size: 12px; padding: 4px 10px; border-radius: 999px; border: 1px solid #dcdcd5; background: #fff;
         color: #333; text-decoration: none; }
       .pill:hover { border-color: #2f6b4f; color: #2f6b4f; }
+      .visual { margin-top: 10px; }
+      .link-button { background: none; border: 0; padding: 2px 0; color: #2f6b4f; font-weight: 600; font-size: 13px;
+        cursor: pointer; }
+      .link-button:hover { text-decoration: underline; }
       .divider { height: 1px; background: #eeeee9; margin: 14px 0 10px; }
       .results .row button { flex: 1; }`);
   root.adoptedStyleSheets = [sheet];
@@ -224,7 +228,8 @@
   function showResult({ identification: item, search_links: links }, country) {
     const chips = [item.product_type, item.colour, item.material, item.style, item.brand]
       .filter(Boolean).map((text) => el("span", { className: "chip" }, text));
-    const google = googleSection(country);
+    const visual = visualSection();
+    const google = googleSection(country, () => visual.run());
     panel.classList.add("results");
     panel.replaceChildren(
       el("div", { className: "head" },
@@ -234,6 +239,7 @@
         item.found ? "" : el("p", { className: "error" }, "Not sure this is a product. Try a tighter box.")),
       el("div", { className: "body" },
         google.node,
+        visual.node,
         el("div", { className: "divider" }),
         el("div", { className: "section-title" }, "Or search a shop"),
         el("div", { className: "pills" }, ...links.filter(isSafeLink).map((link) =>
@@ -255,7 +261,7 @@
 
   // Google Shopping: the 3 results that look most like the item, from any shop. A switch
   // keeps only shops listing in your country's currency (switching reuses the same search).
-  function googleSection(country) {
+  function googleSection(country, onNoResults) {
     const place = country === "MY" ? "Malaysia" : "Singapore";
     const list = el("div", {});
     const localOnly = el("input", { type: "checkbox", onchange: () => load() });
@@ -274,13 +280,61 @@
       if (!reply?.ok) return say(reply?.error || "Couldn't search");
       const { matches, found, local } = reply.result;
       if (!matches.length) {
-        return say(localOnly.checked && found ? `None of the ${found} results are listed in ${place}'s currency.`
-          : "No matches found. Try the shop searches below.");
+        if (localOnly.checked && found) return say(`None of the ${found} results are listed in ${place}'s currency.`);
+        say("No matches found by name.");
+        return onNoResults(); // nothing to pick from: look by photo instead
       }
       list.replaceChildren(...matches.map(googleMatch),
         el("p", { className: "note" }, `Ranked from ${localOnly.checked ? local : found} Google Shopping results.`));
     };
     return { node, load };
+  }
+
+  // Visual search (Google Lens): products that look like the screenshot, for when the name
+  // search missed. Runs once per item: on "None of these", or by itself when the name search
+  // found nothing. It sends the screenshot to Google, so only when asked or needed.
+  function visualSection() {
+    const list = el("div", {});
+    const ask = el("button", { className: "link-button", onclick: () => run() }, "None of these? Search by photo");
+    const node = el("div", { className: "visual" }, ask, list);
+    let started = false;
+    const say = (text) => list.replaceChildren(el("p", { className: "note" }, text));
+    const run = async () => {
+      if (started) return;
+      started = true;
+      ask.remove();
+      list.replaceChildren(el("div", { className: "section-head" }, el("span", { className: "section-title" }, "Found by photo")),
+        ...[1, 2, 3].map(() => el("div", { className: "skeleton" })));
+      const reply = await chrome.runtime.sendMessage({ type: "visualMatches" });
+      if (!reply?.ok) return say(reply?.error || "Couldn't search by photo");
+      const { matches, found } = reply.result;
+      if (!matches.length) return say("Nothing that looks like it in shops. Try the shop searches below.");
+      list.replaceChildren(el("div", { className: "section-head" }, el("span", { className: "section-title" }, "Found by photo")),
+        ...matches.map(visualMatch), el("p", { className: "note" }, `From ${found} shops Google Lens found by photo.`));
+    };
+    return { node, run };
+  }
+
+  // One visual match. Lens gives the shop's own page; it opens in a new tab. Most have no
+  // price in Lens (only one in your country's currency is shown): the shop's page has it.
+  function visualMatch(match) {
+    const meta = el("span", { className: "meta" }, el("span", {}, match.source));
+    const card = el("button", {
+      className: "card",
+      onclick: async () => {
+        card.disabled = true;
+        const reply = await chrome.runtime.sendMessage({ type: "openVisualMatch", rank: match.rank });
+        card.disabled = false;
+        if (!reply?.ok) meta.replaceChildren(el("span", { className: "error" }, reply?.error || "Couldn't open it"));
+      },
+    },
+    el("span", { className: "thumb" }, el("img", { src: match.image, alt: "" }),
+      el("span", { className: "rank" }, String(match.rank))),
+    el("span", { className: "info" },
+      el("span", { className: "title" }, match.title),
+      el("span", { className: "price" }, match.price == null ? "Price on its page" : money(match.price, match.currency)),
+      meta));
+    return card;
   }
 
   // One Google match. It opens on the shop's own site in a new tab (looked up when clicked).
