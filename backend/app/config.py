@@ -30,6 +30,10 @@ class Settings(BaseSettings):
     shopping_per_day: int = 15  # per user, rolling 24 hours
     shopping_all_users_per_day: int = 25
     shopping_cache_hours: int = 24
+    # Visual search (Google Lens by screenshot, app.visual): 1-2 SerpApi searches each (the
+    # upload may count too), so its own lower caps. It also counts towards the shopping caps.
+    visual_per_day: int = 5  # per user, rolling 24 hours
+    visual_all_users_per_day: int = 10
     # Send the session cookie over HTTPS only. Chrome and Firefox count http://localhost as
     # secure, so this works locally too; only turn it off for another local host name.
     cookie_secure: bool = True

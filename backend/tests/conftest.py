@@ -40,6 +40,11 @@ def no_network(monkeypatch):
 
     monkeypatch.setattr("app.shopping._serpapi", no_serpapi)
 
+    def no_upload(jpeg, client=None):
+        raise AssertionError("test tried to upload to the real SerpApi")
+
+    monkeypatch.setattr("app.shopping._serpapi_upload", no_upload)
+
 
 def signed_in(name: str) -> TestClient:
     """A client for a new account <name>@example.com, sending a session token (like the

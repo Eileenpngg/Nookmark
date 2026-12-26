@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, s
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app import matching, shopping
+from app import matching, shopping, visual
 from app.auth import CurrentUser
 from app.db import get_db
 from app.enums import CURRENCY, Country
@@ -40,6 +40,22 @@ class ShoppingResult(BaseModel):
     local: int  # of those, listed in the country's own currency
     compared: int
     skipped: int
+
+
+class VisualResultMatch(BaseModel):
+    title: str
+    source: str  # the site's name, as Google lists it
+    link: str  # the site's own page
+    image: str
+    price: Decimal | None  # only when Google lists it in the country's currency
+    currency: str
+    rank: int
+
+
+class VisualResult(BaseModel):
+    matches: list[VisualResultMatch]
+    found: int  # usable results (shops, passed our checks)
+    left_out: int  # failed a check, or not a shop (social and video sites)
 
 
 class ShopLink(BaseModel):
@@ -111,3 +127,32 @@ def shopping_link(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Google doesn't list a shop link for this one")
     return ShopLink(url=url)
 
+
+
+@router.post("/visual")
+def visual_matches(
+    user: CurrentUser,
+    db: Annotated[Session, Depends(get_db)],
+    image: Annotated[UploadFile, File(description="The screenshot that was identified")],
+    country: Annotated[Country, Form()],
+) -> VisualResult:
+    """Search Google Lens with the screenshot itself (a paid search, once per screenshot; then
+    cached) and return the TOP shops it finds, in Lens's order. Sends the screenshot to
+    SerpApi and Google. Names, links and prices are Google's listing; nothing is made up."""
+    try:
+        jpeg = prepare_image(image.file.read(MAX_UPLOAD_BYTES + 1))
+    except InvalidImage as err:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(err)) from err
+    try:
+        matching.limit.check(user.id)
+    except TooManyRequests as err:
+        raise too_many("Too many comparisons. Wait a minute.", err.retry_after) from err
+    try:
+        found, left_out = visual.search(db, user, jpeg, country)
+    except LimitReached as err:
+        raise too_many(err.message, err.retry_after) from err
+    except shopping.ShoppingError as err:
+        raise _shopping_error(err) from err
+    matches = [VisualResultMatch(**m.model_dump(), currency=CURRENCY[country], rank=n)
+               for n, m in enumerate(found[:TOP], start=1)]
+    return VisualResult(matches=matches, found=len(found), left_out=left_out)

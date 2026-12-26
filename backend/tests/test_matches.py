@@ -296,6 +296,11 @@ def test_save_records_a_ranked_pick(client):
     assert (item["match_step"], item["match_rank"]) == ("ranked", 2)
 
 
+def test_save_records_a_visual_pick(client):
+    item = save(client, match_step="visual", match_rank="1").json()
+    assert (item["match_step"], item["match_rank"]) == ("visual", 1)
+
+
 def test_save_records_a_manual_find(client):
     item = save(client, match_step="manual").json()
     assert (item["match_step"], item["match_rank"]) == ("manual", None)
@@ -308,6 +313,8 @@ def test_save_records_a_manual_find(client):
     {"match_rank": "1"},
     {"match_step": "ranked", "match_rank": "0"},
     {"match_step": "ranked", "match_rank": "4"},  # only the top 3 are shown
+    {"match_step": "visual"},
+    {"match_step": "visual", "match_rank": "4"},
     {"match_step": "guessed"},
 ])
 def test_match_step_is_checked(client, fields):

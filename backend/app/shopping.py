@@ -37,6 +37,7 @@ from app.usage import DAY, LimitReached, _aware, check_limit, now, release_call
 logger = logging.getLogger(__name__)
 
 SERPAPI_URL = "https://serpapi.com/search"
+SERPAPI_IMAGE_URL = "https://serpapi.com/image"  # upload for a Google Lens search (app.visual)
 TIMEOUT_SECONDS = 30
 GOOGLE_PHOTO_HOSTS = tuple(f"encrypted-tbn{n}.gstatic.com" for n in range(4))
 WHERE = {
@@ -85,12 +86,24 @@ class Product(BaseModel):
 
 
 def _serpapi(params: dict, client: httpx2.Client | None = None) -> dict:
+    """One SerpApi search. Tests replace this (and _serpapi_upload) so nothing real is sent."""
+    return _send(lambda c, key: c.get(SERPAPI_URL, params={**params, "api_key": key}), client)
+
+
+def _serpapi_upload(jpeg: bytes, client: httpx2.Client | None = None) -> dict:
+    """Upload an image to SerpApi's Image API, for a Google Lens search by image_id. The key
+    goes in the form body, not the URL."""
+    return _send(lambda c, key: c.post(SERPAPI_IMAGE_URL, data={"api_key": key},
+                                       files={"image": ("screenshot.jpg", jpeg, "image/jpeg")}), client)
+
+
+def _send(request, client: httpx2.Client | None) -> dict:
     if not settings.serpapi_key.get_secret_value():
         raise ShoppingError("Shopping search isn't set up (no SERPAPI_KEY)")
     own_client = client is None
     client = client or httpx2.Client(timeout=TIMEOUT_SECONDS)
     try:
-        response = client.get(SERPAPI_URL, params={**params, "api_key": settings.serpapi_key.get_secret_value()})
+        response = request(client, settings.serpapi_key.get_secret_value())
         body = response.json()
     except (httpx2.HTTPError, ValueError):
         # Not str(err): it can contain the URL, and the URL contains the key.
@@ -139,7 +152,7 @@ def parse_products(body: dict) -> list[Product]:
     return products
 
 
-def _reserve(db: Session, user: User) -> ShoppingCall:
+def reserve(db: Session, user: User) -> ShoppingCall:
     call = ShoppingCall(user_id=user.id, created_at=now())
     db.add(call)
     db.commit()
@@ -156,17 +169,17 @@ def _reserve(db: Session, user: User) -> ShoppingCall:
     return call
 
 
-def _cache_key(query: str, country: Country) -> str:
+def cache_key(query: str, country: Country) -> str:
     return f"{country.value}:{' '.join(query.lower().split())}"[:300]
 
 
-def _fresh(row) -> bool:
+def fresh(row) -> bool:
     return row is not None and _aware(row.created_at) > now() - timedelta(hours=settings.shopping_cache_hours)
 
 
 def cached_products(db: Session, query: str, country: Country) -> list[Product] | None:
-    row = db.get(ShoppingCache, _cache_key(query, country))
-    if not _fresh(row):
+    row = db.get(ShoppingCache, cache_key(query, country))
+    if not fresh(row):
         return None
     return [Product.model_validate(p) for p in json.loads(row.results)]
 
@@ -177,14 +190,14 @@ def search(db: Session, user: User, query: str, country: Country,
     cached = cached_products(db, query, country)
     if cached is not None:
         return cached
-    call = _reserve(db, user)
+    call = reserve(db, user)
     try:
         body = _serpapi({"engine": "google_shopping", "q": query, "hl": "en", **WHERE[country]}, client)
     except ShoppingError:
         release_call(db, call)  # not charged
         raise
     products = parse_products(body)
-    db.merge(ShoppingCache(key=_cache_key(query, country), created_at=now(),
+    db.merge(ShoppingCache(key=cache_key(query, country), created_at=now(),
                            results=json.dumps([p.model_dump(mode="json") for p in products])))
     db.commit()
     return products
@@ -201,7 +214,7 @@ def shop_link(db: Session, user: User, query: str, country: Country, product_id:
     product = next((p for p in cached_products(db, query, country) or [] if p.product_id == product_id), None)
     if product is None:
         raise KeyError(product_id)
-    call = _reserve(db, user)
+    call = reserve(db, user)
     try:
         body = _serpapi({"engine": "google_immersive_product", "page_token": product.token}, client)
     except ShoppingError:

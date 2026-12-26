@@ -108,7 +108,8 @@ class Item(Base):
     photo_source_url: Mapped[str | None] = mapped_column(String(2048))
 
     # How the product was found, for accuracy stats: "ranked" = picked from Nookmark's top
-    # matches (match_rank says which, 1 = best), "manual" = the user found it themselves.
+    # text-search matches, "visual" = from its visual-search (Google Lens) matches (match_rank
+    # says which, 1 = best), "manual" = the user found it themselves.
     match_step: Mapped[str | None] = mapped_column(String(10))
     match_rank: Mapped[int | None]
 
@@ -139,6 +140,17 @@ class ShoppingCall(Base):
     """One paid SerpApi search (results or a shop link), for the limits in app.shopping."""
 
     __tablename__ = "shopping_calls"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+
+
+class VisualCall(Base):
+    """One visual search (Google Lens by screenshot), for its own daily caps in app.visual.
+    Each one is also a ShoppingCall, since it uses the same SerpApi searches."""
+
+    __tablename__ = "visual_calls"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)

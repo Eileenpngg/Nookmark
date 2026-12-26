@@ -84,9 +84,9 @@ def create_item_from_screenshot(
     shop product page the user chose for it. Optionally onto one of their boards."""
     if board_id is not None:
         get_board_or_404(board_id, user, db)
-    if (match_step == "ranked") != (match_rank is not None):
+    if (match_step in ("ranked", "visual")) != (match_rank is not None):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
-                            "match_rank goes with match_step 'ranked', and only with it")
+                            "match_rank goes with match_step 'ranked' or 'visual', and only with them")
     sent = {k: v for k, v in {"title": title, "price": price, "currency": currency,
                               "shop_url": shop_url}.items() if v not in (None, "")}
     try:
