@@ -82,24 +82,45 @@ How often identify gets the product right, measured on real screenshots with ans
 1. Save items with the Chrome extension as usual (from the product page of the exact product, if you find it).
 2. `cd backend && NOOKMARK_TOKEN=nm_... uv run python -m accuracy.collect` (token from `python -m app.users script-token you@example.com`): copies their screenshots into `backend/accuracy/images/` and adds rows to `backend/accuracy/cases.csv`. The answer columns stay empty, so labels aren't copied from the model.
 3. Fill in each row: `true_type`, `must_words` (words a search phrase must contain to find the item: `;` = and, `|` = or, e.g. `basket; seagrass|rattan`), `true_brand` (`none` if no brand is visible).
-4. `uv run python -m accuracy.run --label baseline`: runs the real model on every labelled screenshot (about 3 a minute on Groq's free tier; it waits when asked) and writes `backend/accuracy/runs/<date>-<label>.json` (summary) and `.csv` (each image).
+4. `uv run python -m accuracy.run --label baseline`: runs the real model on every labelled screenshot (about 3 a minute on Groq's free tier; it waits when asked) and writes `backend/accuracy/runs/<date>-<label>.json` (summary) and `.csv` (each image). Add `--prompt v1` (or `v2`) to rerun an older prompt version on the same cases (`backend/accuracy/prompts.py`).
 
-Measured: type accuracy, how often the first search phrase (and any phrase) contains the right words, and brand: correct, missed, wrong, or **invented** (named a brand that isn't in the picture). Answers are cached by image and exact request settings, so re-runs are free and changing the prompt re-asks the model.
+Measured:
+- **Type:** is the product type right?
+- **Name:** does the name say what the product is (e.g. "lamp")?
+- **Search phrases:** do the first phrase, and any phrase, contain the words needed to find the item?
+- **Brand:** is it correct, missed, wrong, or **invented** (a brand that isn't in the picture)?
+
+Name length is reported but not scored. Answers are cached by image and exact request settings, so re-runs are free and changing the prompt re-asks the model.
 
 The screenshots are of other people's videos, so they stay on your machine (git-ignored); the labels and run results are committed.
 
 ### Results
 
-Baseline, 16 Dec 2026, `qwen/qwen3.8-27b` on Groq, 20 hand-labelled screenshots of mixed products (14 home furniture/decor, 6 other: coffee machine, hair dryer, toothbrush, pan, guitar, ceiling fan). Run file: `backend/accuracy/runs/2026-12-16-baseline.json`.
+`qwen/qwen3.8-27b` on Groq, 22 hand-labelled screenshots of mixed products (16 home furniture/decor, 6 other, e.g. coffee machine, hair dryer, guitar). The labels ask for the specific words visible in the shot (colour, material, plant species), not just "sofa". All three prompt versions were rerun on the same 22 cases on 26 Dec 2026, one run each:
 
-| Measure | Result |
-|---|---|
-| Product type correct | 95% (19/20) |
-| First search phrase contains the right words | 100% (20/20) |
-| Brand correct (where a brand is visible, or correctly null) | 19/20 |
-| Brand invented (named a brand that isn't in the picture) | 0 of 16 |
+| Measure | v1: first prompt | v2: plain names | v3: plain names + keep details (live) |
+|---|---|---|---|
+| Product type correct | 21/22 | 21/22 | 21/22 |
+| Name says what the product is | 21/22 | 21/22 | 21/22 |
+| First search phrase finds it | 18/22 | 14/22 | 17/22 |
+| Any search phrase finds it | 19/22 | 18/22 | 19/22 |
+| Brand correct | 21/22 | 21/22 | 21/22 |
+| Brand invented | 0 | 0 | 0 |
+| Average name length (words) | 2.9 | 2.7 | 2.5 |
 
-The one brand miss: the model read the product line printed on a hair dryer ("nanocare") as the brand, instead of "Panasonic" printed smaller on the handle. These labels only check the basic words (e.g. "sofa"), so the phrase score is close to its ceiling; a stricter label set with visible colour and material is next.
+Run files: `backend/accuracy/runs/2026-12-26-v1-rerun.json`, `-v2-rerun`, `-v3-rerun` (the `.csv` next to each has every answer).
+
+**How the prompt changed.** On its first run (16 Dec), v1 often named items like shop listing titles ("Pilea Peperomioides Variegated Plant in Black Pot"). v2 added a rule asking for plain names, but its search phrases also lost detail: "potted plant" instead of the species, and a framed print without its subject. That cost 4 first-phrase hits. v3 keeps names plain but tells the model to keep colour, material and specific names in the search phrases. That won back 2 of the 4 (the print's subject, the tissue box's walnut) and found a white mushroom lamp the others missed. v3 ties v1 on any-phrase hits (19/22). It still says "potted plant" for the pilea.
+
+**Misses that every version shares:**
+- An incense holder named "metal bird sculpture".
+- A stone bowl typed as decor instead of kitchen.
+- A hair dryer whose product line ("nanocare") was read as the brand instead of the smaller "Panasonic" on the handle.
+
+**Limits:**
+- This is a small set, so one screenshot is about 4.5 points. A one-case gap (v1 18 vs v3 17) is within noise.
+- Each version ran once, and the model isn't fully repeatable. On the 26 Dec rerun, v1's names came out short (2.9 words), unlike its 16 Dec run, so name length is reported rather than scored.
+- The labels say whether a phrase *could* find the item, not whether Google Shopping actually returned it. One item (a pendant sold only in Canada) can't be found from Singapore at all.
 
 ## Security
 
