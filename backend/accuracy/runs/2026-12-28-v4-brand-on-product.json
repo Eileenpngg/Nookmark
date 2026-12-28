@@ -1,0 +1,21 @@
+{
+  "label": "v4-brand-on-product",
+  "date": "2026-12-28T05:27:38",
+  "model": "qwen/qwen3.8-27b",
+  "prompt": "v4",
+  "settings_hash": "198c67e08b2a",
+  "cases": 22,
+  "skipped_unlabelled": 0,
+  "answered": 22,
+  "errors": 0,
+  "type_accuracy_pct": 90.9,
+  "name_hit_pct": 90.9,
+  "name_words_avg": 2.4,
+  "phrase1_hit_pct": 68.2,
+  "any_phrase_hit_pct": 81.8,
+  "brand_scored": 22,
+  "brand_correct": 21,
+  "brand_missed": 0,
+  "brand_wrong": 1,
+  "brand_invented": 0
+}

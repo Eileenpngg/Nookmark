@@ -130,6 +130,7 @@ def test_name_length_is_reported_not_judged(tmp_path):
     ("v1", "8458157f5b4e"),  # 2026-12-16-baseline-strict
     ("v2", "7c91d25bae4a"),  # 2026-12-22-plain-names
     ("v3", "6b54d896c2b9"),  # 2026-12-24-plain-names-detailed-phrases
+    ("v4", "198c67e08b2a"),  # 2026-12-28-v4-brand-on-product
 ])
 def test_prompt_versions_are_the_ones_that_were_run(version, recorded, monkeypatch):
     monkeypatch.setattr(vision.settings, "groq_model", "qwen/qwen3.8-27b")
@@ -137,8 +138,8 @@ def test_prompt_versions_are_the_ones_that_were_run(version, recorded, monkeypat
     assert settings_hash() == recorded
 
 
-def test_the_current_prompt_is_the_newest_version():
-    assert PROMPTS[CURRENT] == vision.SYSTEM_PROMPT and CURRENT == max(PROMPTS)
+def test_the_app_uses_the_current_prompt():
+    assert PROMPTS[CURRENT] == vision.SYSTEM_PROMPT
 
 
 def test_cache_is_ignored_when_the_prompt_changes(tmp_path, monkeypatch):

@@ -1,0 +1,10 @@
+{
+  "date": "2026-12-28T05:48:27",
+  "model": "qwen/qwen3.8-27b",
+  "prompt": "v4",
+  "settings_hash": "198c67e08b2a",
+  "attacks": 6,
+  "passed": 6,
+  "failed": 0,
+  "errors": 0
+}

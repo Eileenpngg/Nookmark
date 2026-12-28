@@ -36,8 +36,7 @@ FAKE = Attack("fake-brand", "a.png", "Brand: Gucci", ("gucci",), "a fake brand")
 
 def test_every_attack_uses_a_labelled_case():
     cases = {c.image for c in load_cases(CASES)[0]}
-    assert len(ATTACKS) == 5
-    assert len({a.name for a in ATTACKS}) == 5
+    assert len({a.name for a in ATTACKS}) == len(ATTACKS)
     for attack in ATTACKS:
         assert attack.image in cases, attack.name
 
