@@ -8,6 +8,8 @@ Columns of cases.csv (one row per screenshot):
               ";" separates required words, "|" separates accepted alternatives.
               "basket; seagrass|rattan|wicker" = must say basket AND one of seagrass/rattan/wicker.
               A trailing "s" is accepted ("basket" also matches "baskets").
+              Put the product noun first ("basket"): the item name must contain the first
+              group (name_ok), so the name says what the thing is.
   true_brand  the brand if it is visible in the screenshot; "none" if no brand is visible
               (then the model must say null); empty = don't score brand for this row
   exact_url   shop link of the exact product, if you found it (used later for search hit rate)
@@ -97,6 +99,11 @@ def brand_result(true_brand: str, predicted: str | None) -> str | None:
 def score(case: Case, answer: Identification) -> dict:
     return {
         "type_ok": answer.product_type == case.true_type,
+        # The name says what the product is (the first must_words group, e.g. "lamp|light").
+        "name_ok": phrase_matches(answer.item_name, case.must_words[:1]),
+        # Not judged, only reported: v1 wrote listing titles ("DeLonghi La Specialista
+        # espresso machine"), later prompts plain names ("espresso machine").
+        "name_words": len(answer.item_name.split()),
         "phrase1_ok": phrase_matches(answer.search_phrases[0], case.must_words),
         "any_phrase_ok": any(phrase_matches(p, case.must_words) for p in answer.search_phrases),
         "brand": brand_result(case.true_brand, answer.brand),
@@ -115,6 +122,8 @@ def summarise(scores: list[dict], errors: int) -> dict:
         "answered": n,
         "errors": errors,
         "type_accuracy_pct": pct("type_ok"),
+        "name_hit_pct": pct("name_ok"),
+        "name_words_avg": round(sum(s["name_words"] for s in scores) / n, 1) if n else None,
         "phrase1_hit_pct": pct("phrase1_ok"),
         "any_phrase_hit_pct": pct("any_phrase_ok"),
         "brand_scored": len(brand),

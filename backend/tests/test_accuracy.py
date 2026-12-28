@@ -8,8 +8,10 @@ import pytest
 from PIL import Image
 
 from accuracy.collect import collect
+from accuracy.prompts import CURRENT, PROMPTS
 from accuracy.run import run, settings_hash
-from accuracy.score import BadLabel, brand_result, load_cases, parse_must_words, phrase_matches
+from accuracy.score import BadLabel, brand_result, load_cases, parse_must_words, phrase_matches, score
+from app import vision
 from app.vision import Identification, RateLimited
 
 HEADER = "image,country,true_type,must_words,true_brand,exact_url,notes\n"
@@ -98,6 +100,45 @@ def test_run_scores_and_caches(tmp_path):
 
     run(cases, tmp_path, tmp_path / "cache", fake_identify, sleep=lambda s: None)
     assert len(calls) == 1  # second run used the cache
+
+
+@pytest.mark.parametrize(("name", "ok"), [
+    ("seagrass basket", True), ("Woven Baskets", True),  # the noun, any case, plural
+    ("Seagrass Storage", False),  # doesn't say what it is: the first group is "basket"
+])
+def test_name_must_say_what_the_product_is(tmp_path, name, ok):
+    case = load_cases(write_cases(tmp_path, "a.jpg,SG,storage,basket; seagrass,,,\n"))[0][0]
+    assert score(case, answer(item_name=name))["name_ok"] is ok
+
+
+def test_name_length_is_reported_not_judged(tmp_path):
+    jpeg_file(tmp_path / "a.jpg")
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 48), "navy").save(buf, "JPEG")  # a different image: not answered from the cache
+    (tmp_path / "b.jpg").write_bytes(buf.getvalue())
+    cases, _ = load_cases(write_cases(tmp_path, "a.jpg,SG,storage,basket,,,\nb.jpg,SG,storage,basket,,,\n"))
+    names = iter(["basket", "IKEA Branäs Rattan Storage Basket With Lid"])
+    rows, summary = run(cases, tmp_path, tmp_path / "cache", lambda jpeg: answer(item_name=next(names)),
+                        sleep=lambda s: None)
+    assert summary["name_hit_pct"] == 100.0 and summary["name_words_avg"] == 4.0  # (1 + 7) / 2
+    assert [r["name_words"] for r in rows] == [1, 7]
+
+
+# The fingerprint each version's real run recorded (accuracy/runs/*.json). If these match,
+# the prompts in accuracy/prompts.py are exactly the ones that were run.
+@pytest.mark.parametrize(("version", "recorded"), [
+    ("v1", "8458157f5b4e"),  # 2026-12-16-baseline-strict
+    ("v2", "7c91d25bae4a"),  # 2026-12-22-plain-names
+    ("v3", "6b54d896c2b9"),  # 2026-12-24-plain-names-detailed-phrases
+])
+def test_prompt_versions_are_the_ones_that_were_run(version, recorded, monkeypatch):
+    monkeypatch.setattr(vision.settings, "groq_model", "qwen/qwen3.8-27b")
+    monkeypatch.setattr(vision, "SYSTEM_PROMPT", PROMPTS[version])
+    assert settings_hash() == recorded
+
+
+def test_the_current_prompt_is_the_newest_version():
+    assert PROMPTS[CURRENT] == vision.SYSTEM_PROMPT and CURRENT == max(PROMPTS)
 
 
 def test_cache_is_ignored_when_the_prompt_changes(tmp_path, monkeypatch):

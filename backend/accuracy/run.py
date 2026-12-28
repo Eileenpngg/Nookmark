@@ -2,6 +2,7 @@
 
     cd backend
     uv run python -m accuracy.run --label baseline
+    uv run python -m accuracy.run --label v1-rerun --prompt v1   # an earlier prompt version
 
 Calls the real Groq API (key from .env). Answers are cached by image + exact request
 settings (model, prompt, schema, temperature), so re-running costs nothing, and changing
@@ -18,10 +19,12 @@ from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
+from app import vision
 from app.config import settings
 from app.images import InvalidImage, prepare_image
 from app.vision import Identification, RateLimited, VisionError, identify, settings_hash
 
+from accuracy.prompts import CURRENT, PROMPTS
 from accuracy.score import Case, load_cases, score, summarise
 
 HERE = Path(__file__).parent
@@ -68,7 +71,7 @@ def run(cases: list[Case], images_dir: Path, cache_dir: Path,
         rows.append({
             **row,
             "type": answer.product_type.value, "type_ok": result["type_ok"],
-            "item_name": answer.item_name,
+            "item_name": answer.item_name, "name_ok": result["name_ok"], "name_words": result["name_words"],
             "phrase1": answer.search_phrases[0], "phrase1_ok": result["phrase1_ok"],
             "other_phrases": " | ".join(answer.search_phrases[1:]),
             "any_phrase_ok": result["any_phrase_ok"],
@@ -82,17 +85,22 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--label", required=True, help='name for this run, e.g. "baseline"')
     parser.add_argument("--cases", type=Path, default=HERE / "cases.csv")
+    parser.add_argument("--prompt", choices=sorted(PROMPTS), default=CURRENT,
+                        help=f"prompt version (accuracy/prompts.py); default {CURRENT}, the current one")
     args = parser.parse_args()
 
     cases, skipped = load_cases(args.cases)
     if not cases:
         sys.exit(f"No labelled cases in {args.cases} ({skipped} rows still need labels).")
+    # The prompt is part of the settings fingerprint, so each version has its own cache.
+    vision.SYSTEM_PROMPT = PROMPTS[args.prompt]
     rows, summary = run(cases, HERE / "images", HERE / "cache")
 
     summary = {
         "label": args.label,
         "date": datetime.now().isoformat(timespec="seconds"),
         "model": settings.groq_model,
+        "prompt": args.prompt,
         "settings_hash": settings_hash(),
         "cases": len(cases),
         "skipped_unlabelled": skipped,
@@ -102,7 +110,8 @@ def main() -> None:
     out.parent.mkdir(exist_ok=True)
     out.with_suffix(".json").write_text(json.dumps(summary, indent=2) + "\n")
     with out.with_suffix(".csv").open("w", newline="", encoding="utf-8") as f:
-        fields = ["image", "true_type", "type", "type_ok", "item_name", "phrase1", "phrase1_ok",
+        fields = ["image", "true_type", "type", "type_ok", "item_name", "name_ok", "name_words",
+                  "phrase1", "phrase1_ok",
                   "other_phrases", "any_phrase_ok", "brand", "brand_result", "error"]
         writer = csv.DictWriter(f, fieldnames=fields)
         writer.writeheader()

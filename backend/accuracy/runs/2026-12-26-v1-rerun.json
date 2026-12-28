@@ -1,0 +1,21 @@
+{
+  "label": "v1-rerun",
+  "date": "2026-12-26T09:45:37",
+  "model": "qwen/qwen3.8-27b",
+  "prompt": "v1",
+  "settings_hash": "8458157f5b4e",
+  "cases": 22,
+  "skipped_unlabelled": 0,
+  "answered": 22,
+  "errors": 0,
+  "type_accuracy_pct": 95.5,
+  "name_hit_pct": 95.5,
+  "name_words_avg": 2.9,
+  "phrase1_hit_pct": 81.8,
+  "any_phrase_hit_pct": 86.4,
+  "brand_scored": 22,
+  "brand_correct": 21,
+  "brand_missed": 0,
+  "brand_wrong": 1,
+  "brand_invented": 0
+}
