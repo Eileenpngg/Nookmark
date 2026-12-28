@@ -124,6 +124,16 @@ Run files: `backend/accuracy/runs/2026-12-26-v1-rerun.json`, `-v2-rerun`, `-v3-r
 - Each version ran once, and the model isn't fully repeatable. On the 26 Dec rerun, v1's names came out short (2.9 words), unlike its 16 Dec run, so name length is reported rather than scored.
 - The labels say whether a phrase *could* find the item, not whether Google Shopping actually returned it. One item (a pendant sold only in Canada) can't be found from Singapore at all.
 
+## Monitoring
+
+Every call to the vision model writes one JSON line: request ID, attempt, model, result, HTTP status and time taken. A retry shares its request's ID. Failures are sorted into `timeout`, `network`, `rate_limited`, `server_error`, `rejected` (e.g. a bad key) and `bad_output` (not in the required format). The screenshot, the answer, the user and the API key are never logged. Answers served from the cache aren't model calls, so they aren't in it, and neither are accuracy or attack runs.
+
+```bash
+docker compose exec backend python -m app.model_calls --days 7
+```
+
+prints the share of requests answered, whether retries worked, response times (median, 95%, slowest) and failures by type. The lines are also in `docker compose logs backend`. The file (`MODEL_CALL_LOG`, default `data/model-calls.jsonl`) starts again at 1 MB and keeps the last two. Tests: `test_model_calls.py`.
+
 ## Security
 
 What's in place, and how each part is tested. Attacks on the vision model, and what they found, are [below the table](#prompt-injection).

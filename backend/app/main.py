@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app import matching, models  # noqa: F401  (registers tables on Base before create_all)
+from app import matching, model_calls, models  # noqa: F401  (registers tables on Base before create_all)
 from app.config import settings
 from app.db import create_tables, get_db
 from app.routers import auth, boards, identify, items, matches, shopping
@@ -16,6 +16,7 @@ from app.routers import auth, boards, identify, items, matches, shopping
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     create_tables()
+    model_calls.start_logging()
     matching.warm_up()
     yield
 

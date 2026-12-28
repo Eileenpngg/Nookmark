@@ -8,11 +8,15 @@ import base64
 import hashlib
 import json
 import re
+import time
+import uuid
+from functools import partial
 from typing import Annotated
 
 import httpx2
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
+from app import model_calls
 from app.config import settings
 from app.enums import ProductType
 
@@ -126,25 +130,34 @@ def identify(jpeg: bytes, client: httpx2.Client | None = None) -> Identification
     own_client = client is None
     client = client or httpx2.Client(timeout=TIMEOUT_SECONDS)
     headers = {"Authorization": f"Bearer {settings.groq_api_key.get_secret_value()}"}
+    request_id = uuid.uuid4().hex[:12]
     try:
-        for _ in range(ATTEMPTS):
+        for attempt in range(1, ATTEMPTS + 1):
+            log = partial(model_calls.record, request_id, attempt, time.perf_counter())
             try:
                 response = client.post(GROQ_URL, json=_request_body(jpeg), headers=headers)
-            except httpx2.HTTPError:
+            except httpx2.HTTPError as err:
+                log("timeout" if isinstance(err, httpx2.TimeoutException) else "network")
                 continue  # network problem: retry
             if response.status_code == 429:
+                log("rate_limited", 429)
                 # Retrying now would fail again: tell the caller how long to wait.
                 retry_after = response.headers.get("retry-after", "60")
                 raise RateLimited(int(retry_after) if retry_after.isdigit() else 60)
             if response.status_code >= 500:
+                log("server_error", response.status_code)
                 continue  # Groq error: retry
             if response.status_code != 200:
+                log("rejected", response.status_code)
                 break  # our request is wrong (bad key, bad model): retrying won't help
             try:
                 content = response.json()["choices"][0]["message"]["content"]
-                return Identification.model_validate(json.loads(content))
+                answer = Identification.model_validate(json.loads(content))
             except (KeyError, IndexError, TypeError, ValueError, ValidationError):
+                log("bad_output", 200)
                 continue  # malformed output: retry
+            log("ok", 200)
+            return answer
     finally:
         if own_client:
             client.close()

@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     identify_per_minute: int = 5
     identify_per_day: int = 50
     identify_all_users_per_day: int = 300
+    # One line per vision model call, no screenshots or answers (app.model_calls).
+    model_call_log: str = "data/model-calls.jsonl"
     # Ranking search results by photo (app.matching). Runs on our own CPU, no API key.
     # Other FastEmbed image models: Qdrant/Unicom-ViT-B-32, google/siglip2-base-patch16-224.
     match_model: str = "Qdrant/clip-ViT-B-32-vision"
