@@ -121,6 +121,53 @@ def test_searches_the_users_country(client, google, country, where):
     assert google.calls == [{"engine": "google_shopping", "q": "globe chandelier", "hl": "en", **where}]
 
 
+# --- One product, several shops ---------------------------------------------------------------
+
+def listing(n, source, price, title="Globe Lamp", name="tan", product_id="77", **extra):
+    return item(name, n, source=source, title=title, extracted_price=price, product_id=product_id, **extra)
+
+
+def test_a_product_takes_one_slot_and_lists_its_shops_cheapest_first(client, google):
+    google.results = [listing(1, "Shop A", 90), listing(2, "Shop B", 120), listing(3, "Shop A", 150),
+                      item("red", 4), item("blue", 5), listing(6, "Shop C", 60, title="globe  LAMP"),
+                      listing(7, "Shop D", None)]
+    body = find(client).json()
+    assert len({m["title"] for m in body["matches"]}) == 3
+    top = body["matches"][0]
+    assert [(s["source"], s["price"]) for s in top["shops"]] == [
+        ("Shop C", "60.00"), ("Shop A", "90.00"), ("Shop B", "120.00"), ("Shop D", None)]
+    assert [s["price_varies"] for s in top["shops"]] == [False, True, False, False]  # A: 90 and 150
+    assert (top["source"], top["price"]) == ("Shop C", "60.00")
+    assert body["found"] == 7 and body["compared"] == 3
+
+
+def test_the_same_title_with_another_photo_is_another_product(client, google):
+    google.results = [listing(1, "Shop A", 90), listing(2, "Shop A", 90, name="red", product_id="78")]
+    assert len(find(client).json()["matches"]) == 2
+
+
+def test_local_only_leaves_overseas_shops_out_of_the_list(client, google):
+    google.results = [listing(1, "Shop A", 90), listing(2, "Far Shop", 50, original="US$38")]
+    [match] = find(client, local_only="true").json()["matches"]
+    assert [s["source"] for s in match["shops"]] == ["Shop A"]
+
+
+def test_each_shop_of_a_shared_product_opens_its_own_page(client, google):
+    google.results = [listing(1, "Shop A", 90), listing(2, "Shop B", 60)]
+    google.stores = [{"name": "Shop A", "link": "https://a.example/lamp"},
+                     {"name": "Shop B", "link": "https://b.example/lamp"}]
+    find(client)
+
+    def open_shop(source):
+        return client.post("/shopping/link", data={
+            "query": "globe chandelier", "country": "SG", "product_id": "77", "source": source})
+
+    assert open_shop("Shop A").json() == {"url": "https://a.example/lamp"}
+    assert open_shop("Shop B").json() == {"url": "https://b.example/lamp"}  # not A's saved link
+    assert google.calls[-1]["page_token"] == "token-2"
+    assert open_shop("Nobody").status_code == 404
+
+
 # --- Results are checked -------------------------------------------------------------------
 
 @pytest.mark.parametrize("bad", [

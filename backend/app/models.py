@@ -172,6 +172,6 @@ class ShoppingLink(Base):
 
     __tablename__ = "shopping_links"
 
-    key: Mapped[str] = mapped_column(String(80), primary_key=True)  # country:product_id
+    key: Mapped[str] = mapped_column(String(80), primary_key=True)  # country:product_id[:hash of the shop's name]
     url: Mapped[str] = mapped_column(String(2048))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

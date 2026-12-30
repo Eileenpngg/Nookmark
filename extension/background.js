@@ -221,7 +221,7 @@ async function googleMatches({ localOnly }) {
 
 // Open one of the Google matches on its shop's own site. Google lists only its own page;
 // the backend looks up the shop's link (that costs a search, so only when you open one).
-async function openGoogleMatch({ productId, rank, image }, sender) {
+async function openGoogleMatch({ productId, source, rank, image }, sender) {
   const find = await getFind();
   if (!find) return { ok: false, error: "That find has expired. Box the item in the reel again." };
   if (typeof productId !== "string" || !/^\d{1,30}$/.test(productId)) return { ok: false, error: "Not a match" };
@@ -230,6 +230,7 @@ async function openGoogleMatch({ productId, rank, image }, sender) {
   form.append("query", googleQuery(find.identification));
   form.append("country", find.country);
   form.append("product_id", productId);
+  if (typeof source === "string" && source) form.append("source", source); // shops can share a product
   const reply = await post("/shopping/link", form);
   if (!reply.ok) return reply;
   const url = reply.result.url;

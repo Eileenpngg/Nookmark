@@ -16,6 +16,7 @@ google.com.sg brings up Singapore shops; prices are converted to the country's c
 a listing in another currency carries `alternative_price` (e.g. "US$350").
 """
 
+import hashlib
 import json
 import logging
 import re
@@ -152,6 +153,45 @@ def parse_products(body: dict) -> list[Product]:
     return products
 
 
+class Shop(BaseModel):
+    """One shop's cheapest listing of a product."""
+
+    product_id: str
+    source: str
+    price: Decimal | None
+    price_varies: bool  # it lists the product at several prices (sizes or options)
+    original_price: str | None
+    local: bool
+
+
+def group_products(products: list[Product]) -> list[list[Product]]:
+    """Listings of the same product together, in the order each product first appears. The same
+    product means the same title and the same photo: a title alone can cover different things
+    (three paintings all called "Black / White Abstract Painting")."""
+    groups: dict[tuple[str, str], list[Product]] = {}
+    for p in products:
+        groups.setdefault((" ".join(p.title.casefold().split()), p.image), []).append(p)
+    return list(groups.values())
+
+
+def shops_for(group: list[Product]) -> list[Shop]:
+    """The shops selling one product, cheapest first (no price last)."""
+    by_source: dict[str, list[Product]] = {}
+    for p in group:
+        by_source.setdefault(p.source, []).append(p)
+
+    def price(p: Product | Shop) -> tuple[bool, Decimal]:
+        return p.price is None, p.price or Decimal(0)
+
+    shops = []
+    for listings in by_source.values():
+        cheapest = min(listings, key=price)
+        shops.append(Shop(product_id=cheapest.product_id, source=cheapest.source, price=cheapest.price,
+                          price_varies=len({p.price for p in listings if p.price is not None}) > 1,
+                          original_price=cheapest.original_price, local=cheapest.local))
+    return sorted(shops, key=price)
+
+
 def reserve(db: Session, user: User) -> ShoppingCall:
     call = ShoppingCall(user_id=user.id, created_at=now())
     db.add(call)
@@ -204,14 +244,18 @@ def search(db: Session, user: User, query: str, country: Country,
 
 
 def shop_link(db: Session, user: User, query: str, country: Country, product_id: str,
-              client: httpx2.Client | None = None) -> str | None:
+              source: str | None = None, client: httpx2.Client | None = None) -> str | None:
     """The shop's own page for a product from a cached search, or None if there isn't one.
+    Several shops can share a product_id, so `source` says which shop's page is wanted.
     Raises KeyError if that product wasn't in a (still cached) search."""
     key = f"{country.value}:{product_id}"
+    if source is not None:
+        key += ":" + hashlib.sha256(source.encode()).hexdigest()[:16]
     row = db.get(ShoppingLink, key)
     if row is not None:
         return row.url
-    product = next((p for p in cached_products(db, query, country) or [] if p.product_id == product_id), None)
+    product = next((p for p in cached_products(db, query, country) or []
+                    if p.product_id == product_id and source in (None, p.source)), None)
     if product is None:
         raise KeyError(product_id)
     call = reserve(db, user)

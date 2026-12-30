@@ -91,6 +91,11 @@
       .meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; color: #777; }
       .badge { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: #fdf1e1; color: #9a5b12; }
       .note { font-size: 12px; color: #888; margin: 8px 0 0; }
+      .shops { margin: 4px 0 0 12px; padding-left: 10px; border-left: 2px solid #dfe9e3; }
+      .shop { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%;
+        margin-top: 4px; padding: 6px 10px; background: #fff; border: 1px solid #ebebe6; text-align: left; }
+      .shop:hover, .shop:focus-visible { border-color: #2f6b4f; outline: none; }
+      .shop .price { font-size: 13px; white-space: nowrap; }
       .skeleton { height: 94px; margin-top: 8px; border-radius: 12px;
         background: linear-gradient(90deg, #efefea 25%, #f7f7f3 50%, #efefea 75%); background-size: 200% 100%;
         animation: shimmer 1.2s infinite linear; }
@@ -337,28 +342,60 @@
     return card;
   }
 
-  // One Google match. It opens on the shop's own site in a new tab (looked up when clicked).
+  // "From S$40.00" when the shop lists it at several prices (sizes or options).
+  function shopPrice(shop, currency) {
+    if (shop.price == null) return "Price on its page";
+    return `${shop.price_varies ? "From " : ""}${money(shop.price, currency)}`;
+  }
+
+  function overseasBadge(shop) {
+    return shop.local ? "" : el("span", { className: "badge", title: "The shop lists it in another currency: often an overseas shop" },
+      `Listed as ${shop.original_price}`);
+  }
+
+  // One Google match: a product, and every shop in the results that lists it. One shop: the
+  // card opens it. Several: the card shows the lowest price found and opens the list of shops.
   function googleMatch(match) {
-    const meta = el("span", { className: "meta" }, el("span", {}, match.source),
-      match.local ? "" : el("span", { className: "badge", title: "The shop lists it in another currency: often an overseas shop" },
-        `Listed as ${match.original_price}`));
+    const { shops } = match;
+    const several = shops.length > 1;
+    const meta = el("span", { className: "meta" },
+      ...(several ? [el("span", {}, `${shops.length} shops · compare`)] : [el("span", {}, match.source), overseasBadge(match)]));
+    const list = el("div", { className: "shops", hidden: true }, ...(several ? shops.map((shop) => shopRow(match, shop)) : []),
+      el("p", { className: "note" }, "Lowest listed first. Size, option and delivery can change the price."));
     const card = el("button", {
       className: "card",
-      onclick: async () => {
-        card.disabled = true;
-        const reply = await chrome.runtime.sendMessage({
-          type: "openGoogleMatch", productId: match.product_id, rank: match.rank, image: match.image });
-        card.disabled = false;
-        if (!reply?.ok) meta.replaceChildren(el("span", { className: "error" }, reply?.error || "Couldn't open it"));
+      onclick: () => {
+        if (!several) return openShop(match, shops[0], card, meta);
+        list.hidden = !list.hidden;
+        card.setAttribute("aria-expanded", String(!list.hidden));
       },
     },
     el("span", { className: "thumb" }, el("img", { src: match.image, alt: "" }),
       el("span", { className: "rank" }, String(match.rank))),
     el("span", { className: "info" },
       el("span", { className: "title" }, match.title),
-      el("span", { className: "price" }, match.price == null ? "Price on its page" : money(match.price, match.currency)),
+      el("span", { className: "price" }, several && match.price != null
+        ? `From ${money(match.price, match.currency)}` : shopPrice(match, match.currency)),
       meta));
-    return card;
+    if (!several) return card;
+    card.setAttribute("aria-expanded", "false");
+    return el("div", {}, card, list);
+  }
+
+  function shopRow(match, shop) {
+    const meta = el("span", { className: "meta" }, el("span", {}, shop.source), overseasBadge(shop));
+    const row = el("button", { className: "shop", onclick: () => openShop(match, shop, row, meta) },
+      meta, el("span", { className: "price" }, shopPrice(shop, match.currency)));
+    return row;
+  }
+
+  // Opens the shop's own page in a new tab. Its link is looked up now: that costs a search.
+  async function openShop(match, shop, button, meta) {
+    button.disabled = true;
+    const reply = await chrome.runtime.sendMessage({
+      type: "openGoogleMatch", productId: shop.product_id, source: shop.source, rank: match.rank, image: match.image });
+    button.disabled = false;
+    if (!reply?.ok) meta.replaceChildren(el("span", { className: "error" }, reply?.error || "Couldn't open it"));
   }
 
   // Fill the board list; the board used last time is picked first. The last choice,

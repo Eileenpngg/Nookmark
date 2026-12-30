@@ -23,11 +23,13 @@ class ShoppingMatch(BaseModel):
     product_id: str
     title: str
     source: str  # the shop's name, as Google lists it
-    price: Decimal | None
+    price: Decimal | None  # the lowest one listed; this and the shop fields are shops[0]'s
+    price_varies: bool  # that shop lists it at several prices (sizes or options)
     currency: str  # the country's: Google converts prices
     original_price: str | None  # set when the shop lists it in another currency, e.g. "US$350"
     local: bool  # listed in the country's own currency
     image: str
+    shops: list[shopping.Shop]  # every shop listing this product, cheapest first
     rank: int
     score: float
     photo_score: float
@@ -38,7 +40,7 @@ class ShoppingResult(BaseModel):
     matches: list[ShoppingMatch]
     found: int  # results Google returned (that passed our checks)
     local: int  # of those, listed in the country's own currency
-    compared: int
+    compared: int  # different products whose photo was compared
     skipped: int
 
 
@@ -77,8 +79,8 @@ def shopping_matches(
     local_only: Annotated[bool, Form(description="Only shops listing in the country's currency")] = False,
 ) -> ShoppingResult:
     """Search Google Shopping for the item (one paid search, or the cached one) and return the
-    TOP results that look most like the screenshot and the description. Names, shops and
-    prices are Google's listing; nothing is made up."""
+    TOP products that look most like the screenshot and the description, each with the shops
+    that list it. Names, shops and prices are Google's listing; nothing is made up."""
     try:
         jpeg = prepare_image(image.file.read(MAX_UPLOAD_BYTES + 1))
     except InvalidImage as err:
@@ -95,14 +97,16 @@ def shopping_matches(
         raise _shopping_error(err) from err
 
     pool = [p for p in products if p.local] if local_only else products
-    scored = matching.best(jpeg, [p.image for p in pool], (description or "").strip() or None)
-    matches = [
-        ShoppingMatch(**pool[s.index].model_dump(exclude={"token"}), currency=CURRENCY[country],
-                      local=pool[s.index].local, rank=n, **s.model_dump(exclude={"index"}))
-        for n, s in enumerate(scored[:TOP], start=1)
-    ]
+    groups = shopping.group_products(pool)  # one slot per product, however many shops list it
+    scored = matching.best(jpeg, [g[0].image for g in groups], (description or "").strip() or None)
+    matches = []
+    for n, s in enumerate(scored[:TOP], start=1):
+        product, shops = groups[s.index][0], shopping.shops_for(groups[s.index])
+        matches.append(ShoppingMatch(**shops[0].model_dump(), shops=shops, title=product.title,
+                                     image=product.image, currency=CURRENCY[country], rank=n,
+                                     **s.model_dump(exclude={"index"})))
     return ShoppingResult(matches=matches, found=len(products), local=sum(p.local for p in products),
-                          compared=len(scored), skipped=len(pool) - len(scored))
+                          compared=len(scored), skipped=len(groups) - len(scored))
 
 
 @router.post("/link")
@@ -112,11 +116,12 @@ def shopping_link(
     query: Query,
     country: Annotated[Country, Form()],
     product_id: Annotated[str, Form(pattern=r"^\d{1,30}$")],
+    source: Annotated[str | None, Form(max_length=120, description="The shop's name, as listed")] = None,
 ) -> ShopLink:
     """The shop's own page for a result of a recent search (Google lists its own page; the
     shop's costs one more paid search, so it's looked up only when the user opens it)."""
     try:
-        url = shopping.shop_link(db, user, query.strip(), country, product_id)
+        url = shopping.shop_link(db, user, query.strip(), country, product_id, source)
     except KeyError as err:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "That result has expired. Select the item again.") from err
     except LimitReached as err:
