@@ -4,14 +4,16 @@ from io import BytesIO
 
 from openpyxl import load_workbook
 
+from tests.test_save_screenshot import save
+
 TIKTOK = "https://www.tiktok.com/@someone/video/123"
 
 
 def add(client, **changes):
-    item = client.post("/items", json={"url": TIKTOK}).json()
-    if changes:
-        response = client.patch(f"/items/{item['id']}", json=changes)
-        assert response.status_code == 200, response.text
+    item = save(client, source_url=TIKTOK).json()
+    changes = {"product_type": None, **changes}  # older items can have no type
+    response = client.patch(f"/items/{item['id']}", json=changes)
+    assert response.status_code == 200, response.text
     return item
 
 

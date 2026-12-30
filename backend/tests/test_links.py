@@ -43,19 +43,3 @@ def test_allowed_links_are_cleaned(pasted, platform, saved):
 def test_other_links_are_rejected(pasted):
     with pytest.raises(InvalidLink):
         parse_link(pasted)
-
-
-def test_api_rejects_disallowed_link_with_reason(client):
-    response = client.post("/items", json={"url": "https://example.com/video/1"})
-
-    assert response.status_code == 422
-    assert response.json()["detail"] == "Only TikTok and Instagram links are supported"
-
-
-def test_api_saves_platform_and_clean_url(client):
-    pasted = "https://www.tiktok.com/@a/video/123?lang=en"
-
-    item = client.post("/items", json={"url": pasted}).json()
-
-    assert item["platform"] == "tiktok"
-    assert item["url"] == "https://www.tiktok.com/@a/video/123"

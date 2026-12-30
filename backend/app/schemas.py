@@ -56,12 +56,6 @@ class PhotoLink(BaseModel):
     url: Annotated[str, Field(max_length=2048)]
 
 
-class ItemCreate(BaseModel):
-    url: Annotated[HttpUrl, Field(max_length=2048)]
-    # Optional: the user can type a title if details can't be fetched.
-    title: Annotated[str | None, Field(max_length=300)] = None
-
-
 class ItemUpdate(BaseModel):
     """Every field optional: only the fields sent are changed."""
 

@@ -2,6 +2,10 @@ import io
 import json
 
 from PIL import Image
+from sqlalchemy import select
+
+from app.db import SessionLocal
+from app.models import Item, User
 
 IDENTIFIED = {
     "found": True, "item_name": "seagrass storage basket", "product_type": "storage",
@@ -70,7 +74,13 @@ def test_save_rejects_non_image(client):
     assert save(client, image=b"nope").status_code == 422
 
 
-def test_image_404_for_link_only_item(client):
-    item = client.post("/items", json={"url": "https://www.tiktok.com/@a/video/1"}).json()
+def test_image_404_for_item_without_a_screenshot(client):
+    # The first version saved pasted links, so old items may have no screenshot.
+    with SessionLocal() as db:
+        item = Item(user_id=db.scalars(select(User.id)).one(), url="https://www.tiktok.com/@a/video/1")
+        db.add(item)
+        db.commit()
+        item_id = item.id
 
-    assert client.get(f"/items/{item['id']}/image").status_code == 404
+    assert client.get(f"/items/{item_id}").status_code == 200
+    assert client.get(f"/items/{item_id}/image").status_code == 404

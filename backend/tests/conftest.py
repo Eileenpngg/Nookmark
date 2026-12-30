@@ -22,8 +22,7 @@ PASSWORD = "correct horse battery"
 
 @pytest.fixture(autouse=True)
 def no_network(monkeypatch):
-    """Tests never fetch real pages. A test can override this to return fake details."""
-    monkeypatch.setattr("app.routers.items.fetch_details", lambda link: None)
+    """Tests never call a real service. A test can override these with fakes."""
 
     def no_groq(jpeg):
         raise AssertionError("test tried to call the real Groq API")

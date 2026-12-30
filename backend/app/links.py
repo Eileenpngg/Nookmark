@@ -1,8 +1,7 @@
-"""Decide whether a pasted link is allowed, and which platform it is from.
+"""Recognise a TikTok or Instagram link, to note which platform an item was seen on.
 
-Only exact hosts and known path shapes pass. Everything else is rejected, including
-short links (vm.tiktok.com): resolving them means following redirects to wherever
-they point, which is an SSRF risk.
+The page is never opened. Only exact hosts and known path shapes pass, so a lookalike
+address isn't labelled as TikTok or Instagram.
 """
 
 import re

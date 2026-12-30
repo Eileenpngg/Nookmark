@@ -10,14 +10,13 @@ from app.auth import CurrentUser
 from app.db import get_db
 from app.enums import CURRENCY, Country, ProductType
 from app.export import build_workbook
-from app.fetch import fetch_details
 from app.images import MAX_UPLOAD_BYTES, InvalidImage, prepare_image
 from app.links import InvalidLink, parse_link
 from app.matching import TOP
 from app.models import Item, User
 from app.routers.boards import get_board_or_404, touch
 from app.safe_fetch import PhotoRefused, fetch_photo
-from app.schemas import ItemCreate, ItemRead, ItemUpdate, MatchStep, PhotoLink
+from app.schemas import ItemRead, ItemUpdate, MatchStep, PhotoLink
 from app.vision import Identification
 
 router = APIRouter(prefix="/items", tags=["items"])
@@ -31,35 +30,6 @@ def get_item_or_404(item_id: int, user: User, db: Session) -> Item:
     if item is None or item.user_id != user.id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Item not found")
     return item
-
-
-@router.post("", status_code=status.HTTP_201_CREATED)
-def create_item(body: ItemCreate, user: CurrentUser, db: DB) -> ItemRead:
-    """Save a pasted TikTok or Instagram link. Anything else is rejected with 422."""
-    try:
-        link = parse_link(str(body.url))
-    except InvalidLink as err:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(err)) from err
-
-    # Best effort: if the page can't be read, the item is still saved.
-    details = fetch_details(link)
-    caption = details.caption if details else None
-    thumbnail = details.thumbnail_url if details else None
-    if thumbnail and (not thumbnail.startswith("https://") or len(thumbnail) > 2048):
-        thumbnail = None
-
-    item = Item(
-        user_id=user.id,
-        url=link.url,
-        platform=link.platform,
-        # A title the user typed wins over the fetched caption.
-        title=body.title or (caption[:300] if caption else None),
-        thumbnail_url=thumbnail,
-    )
-    db.add(item)
-    db.commit()
-    db.refresh(item)
-    return ItemRead.model_validate(item)
 
 
 @router.post("/screenshot", status_code=status.HTTP_201_CREATED)

@@ -11,9 +11,8 @@ from app.main import app
 from app.models import AuthSession, Item, User
 from app.users import main
 from tests.conftest import PASSWORD, signed_in
-from tests.test_save_screenshot import png, save
+from tests.test_save_screenshot import IDENTIFIED, png, save
 
-TIKTOK = "https://www.tiktok.com/@a/video/123"
 WEB = "http://localhost:5180"  # the web app's address (CORS_ORIGINS)
 
 
@@ -160,7 +159,7 @@ def test_only_the_session_token_hash_is_stored(anon):
 
 def test_cookie_changes_must_come_from_the_web_app(web):
     signup(web)
-    item_id = web.post("/items", json={"url": TIKTOK}).json()["id"]
+    item_id = save(web).json()["id"]
 
     evil = web.patch(f"/items/{item_id}", json={"title": "x"}, headers={"Origin": "https://evil.example"})
     assert evil.status_code == 403
@@ -171,7 +170,7 @@ def test_cookie_changes_must_come_from_the_web_app(web):
 
 def test_token_requests_dont_need_an_origin(client):
     # A token isn't sent automatically by the browser, so another site can't use it.
-    item_id = client.post("/items", json={"url": TIKTOK}).json()["id"]
+    item_id = save(client).json()["id"]
     response = client.patch(f"/items/{item_id}", json={"title": "x"},
                             headers={"Origin": "https://evil.example"})
     assert response.status_code == 200
@@ -198,7 +197,7 @@ def test_cors_allows_the_web_app_with_cookies_only(anon):
 
 PROTECTED = [
     ("GET", "/auth/me"), ("POST", "/auth/logout"),
-    ("GET", "/items"), ("POST", "/items"), ("POST", "/items/screenshot"),
+    ("GET", "/items"), ("POST", "/items/screenshot"),
     ("GET", "/items/export"), ("GET", "/items/1"), ("GET", "/items/1/image"),
     ("PATCH", "/items/1"), ("DELETE", "/items/1"), ("POST", "/identify"),
     ("GET", "/items/1/photo"), ("POST", "/items/1/photo"),
@@ -244,7 +243,7 @@ def bob_item(client):
 
 def test_list_and_export_show_only_your_items(bob_item):
     alice, bob, _ = bob_item
-    alice.post("/items", json={"url": TIKTOK})
+    save(alice, identification={**IDENTIFIED, "product_type": "seating"})
     assert len(alice.get("/items").json()) == 1
     assert len(bob.get("/items").json()) == 1
     assert alice.get("/items?product_type=storage").json() == []

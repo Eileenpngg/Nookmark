@@ -79,6 +79,7 @@ class Item(Base):
     url: Mapped[str | None] = mapped_column(String(2048))
     platform: Mapped[str | None] = mapped_column(String(20))
     title: Mapped[str | None] = mapped_column(String(300))
+    # Only on items saved by the first version, from a pasted link. Nothing writes it now.
     thumbnail_url: Mapped[str | None] = mapped_column(String(2048))
 
     # What it is (from the vision model, editable by the user).

@@ -1,26 +1,20 @@
-TIKTOK = "https://www.tiktok.com/@someone/video/123"
+from tests.test_save_screenshot import save
 
 
-def add(client, url=TIKTOK, **extra):
-    response = client.post("/items", json={"url": url, **extra})
+def add(client, **changes):
+    response = save(client)
     assert response.status_code == 201
-    return response.json()
+    item = response.json()
+    if changes:
+        item = client.patch(f"/items/{item['id']}", json=changes).json()
+    return item
 
 
-def test_create_item_saves_link_and_optional_title(client):
-    item = add(client, title="Oak sideboard")
+def test_pasted_links_are_no_longer_accepted(client):
+    response = client.post("/items", json={"url": "https://www.tiktok.com/@a/video/123"})
 
-    assert item["id"] > 0
-    assert item["url"] == TIKTOK
-    assert item["title"] == "Oak sideboard"
-    assert item["product_type"] is None
-    assert item["price"] is None
-
-
-def test_create_item_rejects_non_url(client):
-    response = client.post("/items", json={"url": "not a link"})
-
-    assert response.status_code == 422
+    assert response.status_code == 405
+    assert client.get("/items").json() == []
 
 
 def test_list_items_newest_first(client):
