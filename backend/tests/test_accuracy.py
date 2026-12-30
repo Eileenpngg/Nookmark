@@ -131,6 +131,7 @@ def test_name_length_is_reported_not_judged(tmp_path):
     ("v2", "7c91d25bae4a"),  # 2026-12-22-plain-names
     ("v3", "6b54d896c2b9"),  # 2026-12-24-plain-names-detailed-phrases
     ("v4", "198c67e08b2a"),  # 2026-12-28-v4-brand-on-product
+    ("v5", "1e24143e0a46"),  # 2026-12-30-v5-end-with-product
 ])
 def test_prompt_versions_are_the_ones_that_were_run(version, recorded, monkeypatch):
     monkeypatch.setattr(vision.settings, "groq_model", "qwen/qwen3.8-27b")

@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from accuracy.ranking import mark, run, summarise
+from accuracy.ranking import mark, query_for, run, summarise
 from accuracy.run import run as accuracy_run
 from accuracy.score import load_cases
 from app import matching
@@ -73,6 +73,16 @@ def test_the_ranking_is_compared_with_googles_order(setup):
     assert summary["possible"] == 1
     # The same search the app makes, with the detailed phrase.
     assert searches[0]["q"] == "woven seagrass storage baskets with handles" and searches[0]["gl"] == "sg"
+
+
+@pytest.mark.parametrize("changes, query", [
+    ({"brand": "CASABREWS", "colour": "cream", "item_name": "espresso machine"}, "CASABREWS cream espresso machine"),
+    ({"brand": "Smeg", "colour": "cream", "item_name": "Cream smeg kettle"}, "Smeg cream kettle"),  # each word once
+    ({"brand": None}, "woven seagrass storage baskets with handles"),  # the model's best phrase
+    ({"brand": " "}, "woven seagrass storage baskets with handles"),
+])
+def test_a_brand_makes_the_search_brand_colour_and_name(changes, query):
+    assert query_for(answer(**changes)) == query
 
 
 def test_a_product_listed_twice_takes_one_slot_in_our_order_only(setup):

@@ -206,16 +206,28 @@ function titleNames(identification, query, edited) {
   const brand = typeof identification?.brand === "string" ? identification.brand.trim().slice(0, 60) : "";
   if (!edited) return brand ? [brand] : [];
   const words = (text) => text.toLowerCase().match(/[\p{L}\p{N}'’-]+/gu) ?? [];
-  const said = new Set(words(`${describe(identification)} ${googleQuery(identification)}`));
-  const added = words(query).filter((w) => !said.has(w) && !FILLER.has(w)).map((w) => w.slice(0, 60));
+  const phrases = identification?.search_phrases ?? [];
+  const said = new Set(words(`${describe(identification)} ${phrases[0] ?? ""} ${googleQuery(identification)}`));
+  // One of the model's own phrases for a branded item: its extra words are often parts ("wooden
+  // handle"), and shouldn't put spare parts first.
+  const modelsPhrase = brand && phrases.some((p) => words(p).join(" ") === words(query).join(" "));
+  const added = modelsPhrase ? [] : words(query).filter((w) => !said.has(w) && !FILLER.has(w)).map((w) => w.slice(0, 60));
   const kept = brand && ` ${words(query).join(" ")} `.includes(` ${words(brand).join(" ")} `);
   return [...new Set([...(kept ? [brand] : []), ...added])].slice(0, 10);
 }
 
-// What to search Google Shopping for: the most detailed search phrase ("green ceramic bubble
-// vase"), not the short item name ("glass vase"), which suits a shop's own search better. Falls
+// What to search Google Shopping for. With a brand: brand + colour + item name ("CASABREWS cream
+// espresso machine"), as the model's own phrase varies between tries and can end in a part
+// ("... pressure gauge"), which finds spare parts. Without one: its most detailed phrase ("green
+// ceramic bubble vase"), not the short item name ("glass vase"), which suits a shop's own search better. Falls
 // back to the name. The user can change these words in the panel (see googleMatches).
 function googleQuery(identification) {
+  const { brand, colour, item_name: name } = identification;
+  if (typeof brand === "string" && brand.trim()) {
+    const seen = new Set(); // "CASABREWS cream cream espresso machine": say each word once
+    return [brand, colour, name].filter((p) => typeof p === "string").join(" ").split(/\s+/)
+      .filter((w) => w && !seen.has(w.toLowerCase()) && seen.add(w.toLowerCase())).join(" ").slice(0, 100).trim();
+  }
   const phrase = identification?.search_phrases?.[0];
   if (typeof phrase === "string" && phrase.trim().length >= 2) return phrase.trim().slice(0, 100);
   return identification.item_name;

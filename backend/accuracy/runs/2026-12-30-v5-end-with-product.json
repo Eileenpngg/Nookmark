@@ -1,0 +1,21 @@
+{
+  "label": "v5-end-with-product",
+  "date": "2026-12-30T07:09:06",
+  "model": "qwen/qwen3.8-27b",
+  "prompt": "v5",
+  "settings_hash": "1e24143e0a46",
+  "cases": 22,
+  "skipped_unlabelled": 0,
+  "answered": 22,
+  "errors": 0,
+  "type_accuracy_pct": 90.9,
+  "name_hit_pct": 90.9,
+  "name_words_avg": 2.5,
+  "phrase1_hit_pct": 77.3,
+  "any_phrase_hit_pct": 81.8,
+  "brand_scored": 22,
+  "brand_correct": 21,
+  "brand_missed": 0,
+  "brand_wrong": 1,
+  "brand_invented": 0
+}

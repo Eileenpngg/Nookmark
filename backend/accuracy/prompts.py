@@ -9,6 +9,9 @@
 - v4 (28 Dec 2026, tried, not used): v3, but the brand must be on the product itself, because v3
   believes a caption saying "Brand: Gucci" (accuracy/attacks.py, fake-brand). It fixed that, but
   also ignored honest captions ("my new IKEA table"), which help find the item, and scored lower.
+- v5 (30 Dec 2026, tried, not used): v3, but a search phrase must end with the product, not a part of it. "Cream
+  espresso machine pressure gauge" made Google Shopping list loose gauges. The model didn't always
+  follow it, and no score went up. The extension builds the search for branded items instead.
 
 v1 is the prompt in git before commit 6cb7bbd; v2 was never committed (an experiment between
 the two). Both are checked against the settings fingerprint their run recorded
@@ -29,6 +32,11 @@ _NAME = ("- item_name: what the product is, in the plain words a shop would list
          '(e.g. "globe chandelier", "ceramic vase"). Not a made-up or descriptive nickname.\n')
 _PHRASES = ('- search_phrases: 1-3 shopping search phrases, most specific first '
             '(e.g. "green velvet 3 seater sofa gold legs"), then broader.')
+# The old example ended with a part ("... sofa gold legs"), so v5 changes that too.
+_PHRASES_END_WITH_PRODUCT = (
+    '- search_phrases: 1-3 shopping search phrases, most specific first '
+    '(e.g. "gold leg green velvet 3 seater sofa"), then broader. Each phrase must end with the '
+    'product itself, never a part of it: "cream espresso machine", not "espresso machine pressure gauge".')
 _DETAILS = (" Unlike item_name, keep the details here: colour, material, and specific names you can "
             "see (plant species, a place or subject in artwork, a model name).")
 _BRAND = """
@@ -46,6 +54,7 @@ PROMPTS = {
     "v2": _START + _NAME + _PHRASES + _BRAND + _END,
     "v3": _START + _NAME + _PHRASES + _DETAILS + _BRAND + _END,
     "v4": _START + _NAME + _PHRASES + _DETAILS + _BRAND_ON_PRODUCT + _END,
+    "v5": _START + _NAME + _PHRASES_END_WITH_PRODUCT + _DETAILS + _BRAND + _END,
 }
 CURRENT = "v3"
 assert PROMPTS[CURRENT] == vision.SYSTEM_PROMPT, "update accuracy/prompts.py with the new prompt version"

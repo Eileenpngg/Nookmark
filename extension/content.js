@@ -276,7 +276,8 @@
     const place = country === "MY" ? "Malaysia" : "Singapore";
     const list = el("div", {});
     const localOnly = el("input", { type: "checkbox", onchange: () => load() });
-    let words; // what was searched last; undefined at first: the model's best phrase
+    let words; // what was searched last; undefined at first: the service worker picks them
+    let original; // what it picked, so you can go back to it
     const input = el("input", { type: "text", maxLength: 100, ariaLabel: "Search words", placeholder: "What to search for" });
     const go = el("button", { onclick: () => search(input.value) }, "Search");
     const others = el("div", { className: "pills" });
@@ -296,7 +297,8 @@
     };
     const showWords = (query) => {
       words = input.value = query;
-      const rest = (phrases || []).filter((p, i, all) => p.trim().length >= 2 && !same(p, query)
+      original ??= query;
+      const rest = [original, ...(phrases || [])].filter((p, i, all) => p.trim().length >= 2 && !same(p, query)
         && all.findIndex((q) => same(p, q)) === i);
       others.replaceChildren(...rest.map((p) => el("button", { className: "pill", onclick: () => search(p) }, p)));
     };

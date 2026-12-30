@@ -51,6 +51,11 @@ def saved_answer(jpeg: bytes, cache_dir: Path) -> Identification:
 
 def query_for(answer: Identification) -> str:
     """The same as googleQuery() in extension/background.js."""
+    if answer.brand and answer.brand.strip():
+        words: dict[str, str] = {}
+        for word in f"{answer.brand} {answer.colour} {answer.item_name}".split():
+            words.setdefault(word.lower(), word)
+        return " ".join(words.values())[:100].strip()
     return answer.search_phrases[0].strip()[:100]
 
 
