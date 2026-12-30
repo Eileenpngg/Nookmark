@@ -1,0 +1,39 @@
+{
+  "date": "2026-12-30T06:31:13",
+  "vision_model": "qwen/qwen3.8-27b",
+  "prompt": "v3",
+  "match_model": "Qdrant/clip-ViT-B-32-vision",
+  "match_text_weight": 2.0,
+  "screenshots": 22,
+  "errors": 0,
+  "possible": 20,
+  "google": {
+    "first_right": 12,
+    "any_right_in_top_3": 16,
+    "right_products": 37,
+    "right_kind_products": 57,
+    "products_shown": 66,
+    "repeated_title_in_top_3": 2
+  },
+  "photo": {
+    "first_right": 11,
+    "any_right_in_top_3": 18,
+    "right_products": 37,
+    "right_kind_products": 60,
+    "products_shown": 66,
+    "repeated_title_in_top_3": 0
+  },
+  "nookmark": {
+    "first_right": 11,
+    "any_right_in_top_3": 17,
+    "right_products": 33,
+    "right_kind_products": 57,
+    "products_shown": 66,
+    "repeated_title_in_top_3": 0
+  },
+  "nookmark_vs_google": {
+    "better": 4,
+    "same": 10,
+    "worse": 8
+  }
+}

@@ -162,6 +162,13 @@ async function getFind() {
   return find;
 }
 
+// Add to the current find. It's read again first: a search takes seconds, and in that time
+// another one may have added its own results, or a new item may have been boxed.
+async function updateFind(find, changes) {
+  const current = await getFind();
+  if (current?.at === find.at) await chrome.storage.session.set({ find: { ...current, ...changes } });
+}
+
 // What the product page panel needs: not the screenshot itself.
 const summary = (find) => ({ identification: find.identification, country: find.country, at: find.at });
 
@@ -190,9 +197,24 @@ function describe(identification) {
   return parts.filter((p) => typeof p === "string" && p.trim()).join(" ").slice(0, 200);
 }
 
+// Words a product's title should have, so those products come first: the brand; and in search
+// words the user changed, the ones the model hadn't said ("Breville", "miffy"). The model's
+// brand counts there only if the user kept it, as it may be what they corrected.
+const FILLER = new Set(["a", "an", "and", "for", "in", "of", "on", "or", "the", "to", "with"]);
+
+function titleNames(identification, query, edited) {
+  const brand = typeof identification?.brand === "string" ? identification.brand.trim().slice(0, 60) : "";
+  if (!edited) return brand ? [brand] : [];
+  const words = (text) => text.toLowerCase().match(/[\p{L}\p{N}'’-]+/gu) ?? [];
+  const said = new Set(words(`${describe(identification)} ${googleQuery(identification)}`));
+  const added = words(query).filter((w) => !said.has(w) && !FILLER.has(w)).map((w) => w.slice(0, 60));
+  const kept = brand && ` ${words(query).join(" ")} `.includes(` ${words(brand).join(" ")} `);
+  return [...new Set([...(kept ? [brand] : []), ...added])].slice(0, 10);
+}
+
 // What to search Google Shopping for: the most detailed search phrase ("green ceramic bubble
 // vase"), not the short item name ("glass vase"), which suits a shop's own search better. Falls
-// back to the name. Opening a match looks it up in the cached search by this same text.
+// back to the name. The user can change these words in the panel (see googleMatches).
 function googleQuery(identification) {
   const phrase = identification?.search_phrases?.[0];
   if (typeof phrase === "string" && phrase.trim().length >= 2) return phrase.trim().slice(0, 100);
@@ -202,21 +224,31 @@ function googleQuery(identification) {
 // ---------- Top matches straight after identifying, in the reel's panel ----------
 // The backend searches Google Shopping for the item (in your country) and ranks the results
 // by photo and description. Names, shops and prices are Google's listing.
-async function googleMatches({ localOnly }) {
+// `words`: what you typed or picked instead, when the model got the item, colour or brand
+// wrong. Then they're the description too: "yellow" would still favour yellow ones.
+async function googleMatches({ localOnly, words }) {
   const find = await getFind();
   if (!find) return { ok: false, error: "That find has expired. Box the item in the reel again." };
+  const first = googleQuery(find.identification);
+  const query = typeof words === "string" ? words.trim().replace(/\s+/g, " ").slice(0, 100) : first;
+  if (query.length < 2) return { ok: false, error: "Type what to search for", query };
+  const edited = query.toLowerCase() !== first.toLowerCase();
   const form = new FormData();
   form.append("image", await (await fetch(find.imageDataUrl)).blob(), "screenshot.jpg");
-  form.append("query", googleQuery(find.identification));
+  form.append("query", query);
   form.append("country", find.country);
-  const description = describe(find.identification);
+  const description = edited ? query : describe(find.identification);
   if (description) form.append("description", description);
+  for (const name of titleNames(find.identification, query, edited)) form.append("names", name);
   form.append("local_only", localOnly ? "true" : "false");
   const ranked = await post("/shopping/matches", form);
   // To see this: chrome://extensions → Nookmark → "service worker" → Console.
-  if (ranked.ok) console.info("Nookmark Google matches:", ranked.result.matches.map(
-    (m) => `${m.score} (photo ${m.photo_score}, text ${m.text_score}) ${m.source}: ${m.title}`));
-  return ranked;
+  if (ranked.ok) {
+    console.info(`Nookmark Google matches for "${query}":`, ranked.result.matches.map(
+      (m) => `${m.score} (photo ${m.photo_score}, text ${m.text_score}) ${m.source}: ${m.title}`));
+    await updateFind(find, { search: { query, edited } }); // opening a match looks it up by these words
+  }
+  return { ...ranked, query };
 }
 
 // Open one of the Google matches on its shop's own site. Google lists only its own page;
@@ -227,7 +259,7 @@ async function openGoogleMatch({ productId, source, rank, image }, sender) {
   if (typeof productId !== "string" || !/^\d{1,30}$/.test(productId)) return { ok: false, error: "Not a match" };
   if (!Number.isInteger(rank) || rank < 1 || rank > 3) return { ok: false, error: "Not a match" };
   const form = new FormData();
-  form.append("query", googleQuery(find.identification));
+  form.append("query", find.search?.query ?? googleQuery(find.identification));
   form.append("country", find.country);
   form.append("product_id", productId);
   if (typeof source === "string" && source) form.append("source", source); // shops can share a product
@@ -238,7 +270,8 @@ async function openGoogleMatch({ productId, source, rank, image }, sender) {
   // Remember the pick: saving that product records that Nookmark found it, and if the shop's
   // own photo can't be used, Google's photo of it is.
   const photo = typeof image === "string" && image.startsWith("https://") ? image.slice(0, 2048) : null;
-  await chrome.storage.session.set({ find: { ...find, picked: { key: productKey(url), rank, photo, step: "ranked" } } });
+  const step = find.search?.edited ? "edited" : "ranked";
+  await updateFind(find, { picked: { key: productKey(url), rank, photo, step } });
   await chrome.tabs.create({ url, windowId: sender.tab.windowId, openerTabId: sender.tab.id });
   return { ok: true };
 }
@@ -258,7 +291,7 @@ async function visualMatches() {
   // Kept here, so opening one goes only to a link the backend returned (not whatever the
   // page asks for).
   const visual = found.result.matches.map(({ link, image }) => ({ link, image }));
-  await chrome.storage.session.set({ find: { ...find, visual } });
+  await updateFind(find, { visual });
   return found;
 }
 
@@ -315,10 +348,10 @@ async function saveProduct({ boardId, photoUrl, shop }) {
   for (const key of ["title", "price", "currency", "shop_url"]) {
     if (typeof shop?.[key] === "string" && shop[key]) form.append(key, shop[key].slice(0, 2048));
   }
-  // Ranked / visual: it's the product the user opened from our text-search or visual-search
-  // matches. Manual: they found it.
+  // Ranked / edited / visual: it's the product the user opened from our matches (by the model's
+  // words, by the user's own words, by photo). Manual: they found it.
   const picked = find.picked && find.picked.key === productKey(shop?.shop_url);
-  form.append("match_step", picked ? (find.picked.step === "visual" ? "visual" : "ranked") : "manual");
+  form.append("match_step", picked ? find.picked.step : "manual");
   if (picked) form.append("match_rank", String(find.picked.rank));
   const saved = await post("/items/screenshot", form);
   if (!saved.ok) return saved;

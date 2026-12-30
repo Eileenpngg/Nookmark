@@ -108,7 +108,8 @@ class Item(Base):
     photo_source_url: Mapped[str | None] = mapped_column(String(2048))
 
     # How the product was found, for accuracy stats: "ranked" = picked from Nookmark's top
-    # text-search matches, "visual" = from its visual-search (Google Lens) matches (match_rank
+    # text-search matches, "edited" = the same but with search words the user changed (so not a
+    # hit for the model), "visual" = from its visual-search (Google Lens) matches (match_rank
     # says which, 1 = best), "manual" = the user found it themselves.
     match_step: Mapped[str | None] = mapped_column(String(10))
     match_rank: Mapped[int | None]

@@ -9,8 +9,9 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, HttpUrl, Stri
 from app.enums import Country, ProductType
 
 # How a saved product was found (see Item.match_step).
-# "ranked" = a text-search match, "visual" = a visual-search (Google Lens) match, "manual".
-MatchStep = Literal["ranked", "visual", "manual"]
+# "ranked" = a text-search match, "edited" = one found with search words the user changed,
+# "visual" = a visual-search (Google Lens) match, "manual".
+MatchStep = Literal["ranked", "edited", "visual", "manual"]
 
 Price = Annotated[Decimal, Field(ge=0, max_digits=10, decimal_places=2)]
 

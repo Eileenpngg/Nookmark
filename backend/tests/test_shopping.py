@@ -123,6 +123,46 @@ def test_searches_the_users_country(client, google, country, where):
 
 # --- One product, several shops ---------------------------------------------------------------
 
+# --- The right brand first -------------------------------------------------------------------
+
+def test_the_brand_comes_first_then_looks(client, google):
+    google.results = [item("tan", 1), item("blue", 2, title="Simplus drip coffee maker"),
+                      item("near-tan", 3), item("red", 4, title="SIMPLUS Coffee Maker")]
+    titles = [m["title"] for m in find(client, names=["Simplus"]).json()["matches"]]
+    assert set(titles[:2]) == {"Simplus drip coffee maker", "SIMPLUS Coffee Maker"}
+    assert titles[2] == "tan globe chandelier"  # the rest still by looks
+
+
+def test_a_brand_no_title_has_changes_nothing(client, google):
+    assert find(client, names=["Niva"]).json()["matches"] == find(client).json()["matches"]
+
+
+def test_more_of_the_typed_words_comes_first(client, google):
+    google.results = [item("tan", 1), item("near-tan", 2, title="Ninja kettle"),
+                      item("blue", 3, title="Ninja Luxe Café")]
+    titles = [m["title"] for m in find(client, names=["ninja", "luxe", "cafe"]).json()["matches"]]
+    assert titles == ["Ninja Luxe Café", "Ninja kettle", "tan globe chandelier"]
+
+
+@pytest.mark.parametrize("title, names, count", [
+    ("De'Longhi TrueBrew", ["DeLonghi"], 1),
+    ("De Longhi TrueBrew", ["De'Longhi"], 1),
+    ("La Pavoni Cellini", ["La Pavoni"], 1),
+    ("Lego Ninjago set", ["Ninja"], 0),
+    ("Ninja ninja NINJA", ["Ninja"], 1),  # repeating it doesn't help a listing
+    ("Any title", ["--", ""], 0),
+    ("", ["Ninja"], 0),
+])
+def test_names_in_a_title(title, names, count):
+    assert shopping.names_in(title, names) == count
+
+
+@pytest.mark.parametrize("names", [["x" * 61], ["a"] * 11])
+def test_names_are_limited(client, google, names):
+    assert find(client, names=names).status_code == 422
+    assert google.calls == []  # refused before a paid search
+
+
 def listing(n, source, price, title="Globe Lamp", name="tan", product_id="77", **extra):
     return item(name, n, source=source, title=title, extracted_price=price, product_id=product_id, **extra)
 

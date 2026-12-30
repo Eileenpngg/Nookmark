@@ -20,6 +20,7 @@ import hashlib
 import json
 import logging
 import re
+import unicodedata
 from datetime import timedelta
 from decimal import Decimal
 from typing import Annotated
@@ -31,6 +32,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.enums import Country
+from app.matching import Scored
 from app.models import ShoppingCache, ShoppingCall, ShoppingLink, User
 from app.safe_fetch import MAX_URL_LENGTH, host_allowed
 from app.usage import DAY, LimitReached, _aware, check_limit, now, release_call
@@ -172,6 +174,37 @@ def group_products(products: list[Product]) -> list[list[Product]]:
     for p in products:
         groups.setdefault((" ".join(p.title.casefold().split()), p.image), []).append(p)
     return list(groups.values())
+
+
+def _words(text: str) -> list[str]:
+    """Lower-case words without accents or apostrophes: "De'Longhi Café" -> delonghi, cafe."""
+    plain = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
+    return re.findall(r"[^\W_]+", re.sub(r"['\u2019]", "", plain.casefold()))
+
+
+def names_in(title: str, names: list[str]) -> int:
+    """How many of `names` the title has, as whole words however they're split ("De Longhi" is
+    DeLonghi, but "Ninja" isn't in "Ninjago")."""
+    words = _words(title)
+    wanted = {"".join(_words(name)) for name in names} - {""}
+    longest = max(map(len, wanted), default=0)
+    found = set()
+    for i in range(len(words)):
+        joined = ""
+        for word in words[i:]:
+            joined += word
+            if len(joined) > longest:
+                break
+            if joined in wanted:
+                found.add(joined)
+    return len(found)
+
+
+def named_first(scored: list[Scored], titles: list[str], names: list[str]) -> list[Scored]:
+    """Products whose title has the brand (or the words the user typed) before the others; in
+    each part the order stays by looks. CLIP can't read a brand: without this, a search with
+    27 Simplus coffee makers in it showed none. No title has it: the order doesn't change."""
+    return sorted(scored, key=lambda s: -names_in(titles[s.index], names))
 
 
 def shops_for(group: list[Product]) -> list[Shop]:

@@ -10,7 +10,7 @@ code, and mark each product by its title:
 - kind:  the title contains the first group only, the product noun ("lamp")
 
 "photo" and "nookmark" show each product once, as the app does (app.shopping.group_products);
-"google" is Google's own list, untouched.
+"google" is Google's own list, untouched. "nookmark" also puts the model's brand first.
 
 Search results and photos are saved in accuracy/cache/ (git-ignored), so only the first run
 uses SerpApi searches (one per screenshot) and every rerun compares the same products.
@@ -40,7 +40,7 @@ from app.vision import Identification, VisionError
 
 HERE = Path(__file__).parent
 TOP = matching.TOP
-ORDERS = ["google", "photo", "nookmark"]  # Google's order; photo only; photo + description (live)
+ORDERS = ["google", "photo", "nookmark"]  # Google's order; photo only; photo + description, brand first (live)
 
 
 def saved_answer(jpeg: bytes, cache_dir: Path) -> Identification:
@@ -57,6 +57,11 @@ def query_for(answer: Identification) -> str:
 def description_for(answer: Identification) -> str:
     """The same as describe() in extension/background.js."""
     return " ".join(p for p in (answer.colour, answer.material, answer.item_name) if p)[:matching.MAX_DESCRIPTION]
+
+
+def names_for(answer: Identification) -> list[str]:
+    """The same as titleNames() in extension/background.js, for the model's own phrase."""
+    return [answer.brand] if answer.brand else []
 
 
 def products_for(query: str, country: Country, cache_dir: Path,
@@ -86,9 +91,10 @@ def saving_download(cache_dir: Path, download: Callable[[str], bytes]) -> Callab
 
 
 def order_by(jpeg: bytes, products: list[Product], description: str | None,
-             download: Callable[[str], bytes]) -> list[Product]:
+             download: Callable[[str], bytes], names: list[str] | None = None) -> list[Product]:
     firsts = [group[0] for group in shopping.group_products(products)]
-    return [firsts[s.index] for s in matching.best(jpeg, [p.image for p in firsts], description, download)]
+    scored = matching.best(jpeg, [p.image for p in firsts], description, download)
+    return [firsts[s.index] for s in shopping.named_first(scored, [p.title for p in firsts], names or [])]
 
 
 def mark(case: Case, products: list[Product]) -> dict:
@@ -121,7 +127,7 @@ def run(cases: list[Case], images_dir: Path, cache_dir: Path,
             "right_in_results": sum(phrase_matches(p.title, case.must_words) for p in products),
             "google": mark(case, products),
             "photo": mark(case, order_by(jpeg, products, None, get)),
-            "nookmark": mark(case, order_by(jpeg, products, description_for(answer), get)),
+            "nookmark": mark(case, order_by(jpeg, products, description_for(answer), get, names_for(answer))),
         })
     return rows
 

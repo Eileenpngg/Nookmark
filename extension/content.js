@@ -104,6 +104,10 @@
       .pill { font-size: 12px; padding: 4px 10px; border-radius: 999px; border: 1px solid #dcdcd5; background: #fff;
         color: #333; text-decoration: none; }
       .pill:hover { border-color: #2f6b4f; color: #2f6b4f; }
+      button.pill { cursor: pointer; }
+      .words { display: flex; gap: 6px; margin-top: 8px; }
+      .words input { flex: 1; min-width: 0; margin: 0; font-size: 13px; }
+      .words button { font-size: 13px; }
       .visual { margin-top: 10px; }
       .link-button { background: none; border: 0; padding: 2px 0; color: #2f6b4f; font-weight: 600; font-size: 13px;
         cursor: pointer; }
@@ -234,7 +238,7 @@
     const chips = [item.product_type, item.colour, item.material, item.style, item.brand]
       .filter(Boolean).map((text) => el("span", { className: "chip" }, text));
     const visual = visualSection();
-    const google = googleSection(country, () => visual.run());
+    const google = googleSection(country, item.search_phrases, () => visual.run());
     panel.classList.add("results");
     panel.replaceChildren(
       el("div", { className: "head" },
@@ -266,22 +270,51 @@
 
   // Google Shopping: the 3 results that look most like the item, from any shop. A switch
   // keeps only shops listing in your country's currency (switching reuses the same search).
-  function googleSection(country, onNoResults) {
+  // The words searched are shown and can be changed, as the model can misread a logo or a
+  // colour. Its other phrases are one click. New words cost a search.
+  function googleSection(country, phrases, onNoResults) {
     const place = country === "MY" ? "Malaysia" : "Singapore";
     const list = el("div", {});
     const localOnly = el("input", { type: "checkbox", onchange: () => load() });
+    let words; // what was searched last; undefined at first: the model's best phrase
+    const input = el("input", { type: "text", maxLength: 100, ariaLabel: "Search words", placeholder: "What to search for" });
+    const go = el("button", { onclick: () => search(input.value) }, "Search");
+    const others = el("div", { className: "pills" });
+    input.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") e.stopPropagation(); // typing mustn't trigger the page's shortcuts
+      if (e.key === "Enter" && !e.isComposing) search(input.value);
+    });
+    const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+    const search = (text) => {
+      if (go.disabled) return; // one at a time
+      if (text.trim().length < 2) return input.focus();
+      words = text;
+      load();
+    };
+    const busy = (on) => {
+      for (const control of [localOnly, input, go, ...others.children]) control.disabled = on;
+    };
+    const showWords = (query) => {
+      words = input.value = query;
+      const rest = (phrases || []).filter((p, i, all) => p.trim().length >= 2 && !same(p, query)
+        && all.findIndex((q) => same(p, q)) === i);
+      others.replaceChildren(...rest.map((p) => el("button", { className: "pill", onclick: () => search(p) }, p)));
+    };
     const node = el("div", {},
       el("div", { className: "section-head" },
         el("span", { className: "section-title" }, "Closest matches"),
         el("label", { className: "switch", title: `Only shops listing in ${place}'s currency` },
           localOnly, `${place} shops only`)),
+      el("div", { className: "words" }, input, go),
+      others,
       list);
     const say = (text) => list.replaceChildren(el("p", { className: "note" }, text));
     const load = async () => {
-      localOnly.disabled = true;
+      busy(true);
       list.replaceChildren(...[1, 2, 3].map(() => el("div", { className: "skeleton" })));
-      const reply = await chrome.runtime.sendMessage({ type: "googleMatches", localOnly: localOnly.checked });
-      localOnly.disabled = false;
+      const reply = await chrome.runtime.sendMessage({ type: "googleMatches", localOnly: localOnly.checked, words });
+      if (typeof reply?.query === "string") showWords(reply.query);
+      busy(false);
       if (!reply?.ok) return say(reply?.error || "Couldn't search");
       const { matches, found, local } = reply.result;
       if (!matches.length) {

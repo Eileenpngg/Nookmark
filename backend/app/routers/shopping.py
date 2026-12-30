@@ -2,7 +2,7 @@ from decimal import Decimal
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
-from pydantic import BaseModel
+from pydantic import BaseModel, StringConstraints
 from sqlalchemy.orm import Session
 
 from app import matching, shopping, visual
@@ -16,6 +16,7 @@ from app.usage import LimitReached
 
 router = APIRouter(prefix="/shopping", tags=["shopping"])
 
+Name = Annotated[str, StringConstraints(min_length=1, max_length=60)]
 Query = Annotated[str, Form(min_length=2, max_length=100, description="What to search for: the most detailed search phrase")]
 
 
@@ -76,11 +77,13 @@ def shopping_matches(
     query: Query,
     country: Annotated[Country, Form()],
     description: Annotated[str | None, Form(max_length=MAX_DESCRIPTION)] = None,
+    names: Annotated[list[Name] | None, Form(max_length=10, description="The brand, or words the user "
+                                             "added: products with them in the title come first")] = None,
     local_only: Annotated[bool, Form(description="Only shops listing in the country's currency")] = False,
 ) -> ShoppingResult:
     """Search Google Shopping for the item (one paid search, or the cached one) and return the
-    TOP products that look most like the screenshot and the description, each with the shops
-    that list it. Names, shops and prices are Google's listing; nothing is made up."""
+    TOP products that look most like the screenshot and the description, those of the right
+    brand first, each with the shops that list it. Names, shops and prices are Google's listing; nothing is made up."""
     try:
         jpeg = prepare_image(image.file.read(MAX_UPLOAD_BYTES + 1))
     except InvalidImage as err:
@@ -99,6 +102,7 @@ def shopping_matches(
     pool = [p for p in products if p.local] if local_only else products
     groups = shopping.group_products(pool)  # one slot per product, however many shops list it
     scored = matching.best(jpeg, [g[0].image for g in groups], (description or "").strip() or None)
+    scored = shopping.named_first(scored, [g[0].title for g in groups], names or [])
     matches = []
     for n, s in enumerate(scored[:TOP], start=1):
         product, shops = groups[s.index][0], shopping.shops_for(groups[s.index])
