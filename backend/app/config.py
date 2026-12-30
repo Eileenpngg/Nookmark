@@ -24,7 +24,8 @@ class Settings(BaseSettings):
     model_cache_dir: str = "data/models"  # ~340 MB (+ ~250 MB text model), downloaded on first use
     match_per_minute: int = 30  # rankings (Google matches and shop search pages)
     # How much "looks like the description" counts next to "looks like the screenshot".
-    # 2 from a first check on 8 cases (0.67 -> 0.83 right-type in the top 3); tune on the test set.
+    # Set to 2 after an early check on 8 cases; the 22-case test (accuracy.ranking) didn't support
+    # it: photo only (0) did as well or better. Under review.
     match_text_weight: float = 2.0
     # Google Shopping results through SerpApi (app.shopping). Free plan: 250 searches a month.
     # One identify = 1 search; opening a match = 1 more (the shop's own link). Repeats are cached.
