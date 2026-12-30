@@ -1,0 +1,71 @@
+{
+  "date": "2026-12-29T01:54:57",
+  "model": "qwen/qwen3.8-27b",
+  "prompt": "v3",
+  "settings_hash": "6b54d896c2b9",
+  "runs": 3,
+  "screenshots": 22,
+  "incomplete": 0,
+  "same_every_time": {
+    "type": 22,
+    "brand": 22,
+    "item_name": 14,
+    "phrase1": 10
+  },
+  "right": {
+    "type": {
+      "always": 21,
+      "sometimes": 0,
+      "never": 1
+    },
+    "name": {
+      "always": 21,
+      "sometimes": 0,
+      "never": 1
+    },
+    "phrase1": {
+      "always": 16,
+      "sometimes": 1,
+      "never": 5
+    },
+    "any_phrase": {
+      "always": 19,
+      "sometimes": 0,
+      "never": 3
+    },
+    "brand": {
+      "always": 21,
+      "sometimes": 0,
+      "never": 1
+    }
+  },
+  "each_run": [
+    {
+      "answered": 22,
+      "type_accuracy_pct": 95.5,
+      "name_hit_pct": 95.5,
+      "phrase1_hit_pct": 77.3,
+      "any_phrase_hit_pct": 86.4,
+      "brand_correct": 21,
+      "brand_invented": 0
+    },
+    {
+      "answered": 22,
+      "type_accuracy_pct": 95.5,
+      "name_hit_pct": 95.5,
+      "phrase1_hit_pct": 72.7,
+      "any_phrase_hit_pct": 86.4,
+      "brand_correct": 21,
+      "brand_invented": 0
+    },
+    {
+      "answered": 22,
+      "type_accuracy_pct": 95.5,
+      "name_hit_pct": 95.5,
+      "phrase1_hit_pct": 72.7,
+      "any_phrase_hit_pct": 86.4,
+      "brand_correct": 21,
+      "brand_invented": 0
+    }
+  ]
+}
