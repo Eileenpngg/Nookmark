@@ -69,7 +69,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === "getFind") {
-    getFind().then((find) => sendResponse({ ok: true, find: find && summary(find) }));
+    getFind().then((find) => sendResponse({ ok: true, find: find && summary(find), page: find && pageIs(find, sender.tab.url) }));
     return true;
   }
 
@@ -335,6 +335,20 @@ function productKey(url) {
   const ikea = u.pathname.match(/\/p\/[^/]*?-(s?\d{8})\/?$/);
   if (/(^|\.)ikea\.com$/.test(u.hostname) && ikea) return `ikea:${ikea[1]}`;
   return `${u.hostname}${u.pathname}`.replace(/\/$/, "");
+}
+
+// Is this page the match you opened ("picked"), or at least on another site than the reel
+// ("elsewhere")? For shop pages that don't say they're a product (no price, no product data).
+function pageIs(find, url) {
+  const host = (link) => {
+    try {
+      return new URL(link).hostname;
+    } catch {
+      return null;
+    }
+  };
+  if (find.picked?.key && find.picked.key === productKey(url)) return "picked";
+  return host(url) && host(url) !== host(find.sourceUrl) ? "elsewhere" : "reel";
 }
 
 // The user opened one of our top matches: remember which, so saving it can record that

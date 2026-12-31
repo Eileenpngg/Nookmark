@@ -18,7 +18,11 @@
   const { isShopSite, readSearchResults, parsePrice, siteCurrency } = globalThis.__nookmarkReader;
   const host = document.createElement("div");
   // The host itself lets clicks through; only the drawing layer and panel catch them.
-  host.style.cssText = "position:fixed;inset:0;z-index:2147483647;pointer-events:none;";
+  // all:initial and !important: the page's own styles apply to the host. Many Shopify shops
+  // hide empty elements (div:empty), and to the page the host is empty.
+  host.style.cssText = "all:initial;position:fixed;inset:0;z-index:2147483647;pointer-events:none;";
+  const showHost = (shown) => host.style.setProperty("display", shown ? "block" : "none", "important");
+  showHost(true);
   const root = host.attachShadow({ mode: "closed" }); // page scripts can't reach inside
   // Styles via a constructed stylesheet: a <style> tag can be blocked by strict pages (CSP).
   const sheet = new CSSStyleSheet();
@@ -31,7 +35,8 @@
       .hint, .panel { position: fixed; background: #fff; color: #222; border-radius: 10px;
         box-shadow: 0 6px 24px rgba(0,0,0,.3); }
       .hint { top: 16px; left: 50%; transform: translateX(-50%); padding: 8px 14px; }
-      .layer, .panel { pointer-events: auto; }
+      .layer, .panel, .hint button { pointer-events: auto; }
+      .hint button { margin-left: 10px; }
       input { width: 100%; padding: 6px; border: 1px solid #ccc; border-radius: 6px; margin-top: 4px; }
       label { display: block; margin-top: 8px; }
       .panel { right: 16px; bottom: 16px; width: 320px; padding: 14px; display: none; cursor: default;
@@ -171,10 +176,10 @@
 
   async function captureAndPreview() {
     // Hide our overlay so it isn't in the screenshot, then wait for the page to repaint.
-    host.style.display = "none";
+    showHost(false);
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     const shot = await chrome.runtime.sendMessage({ type: "capture" });
-    host.style.display = "";
+    showHost(true);
     if (!shot?.ok) return showError(shot?.error || "Screenshot failed");
 
     const cropped = await crop(shot.dataUrl, rect);
@@ -543,17 +548,40 @@
     const microPrices = document.querySelectorAll('[itemprop="price"]');
     const microPrice = microPrices.length === 1 ? microPrices[0] : null;
     const title = product?.name || meta("og:title") || "";
-    const price = parsePrice(offer.price ?? offer.lowPrice ?? meta("product:price:amount")
+    const dataPrice = parsePrice(offer.price ?? offer.lowPrice ?? meta("product:price:amount")
       ?? meta("og:price:amount") ?? microPrice?.getAttribute("content") ?? microPrice?.textContent)
       ?? shopPagePrice();
     const currency = (offer.priceCurrency || meta("product:price:currency") || meta("og:price:currency")
       || document.querySelector('[itemprop="priceCurrency"]')?.getAttribute("content")
       || siteCurrency() || "").toUpperCase();
-    const isProduct = Boolean(product) || meta("og:type") === "product" || price !== null;
+    const isProduct = Boolean(product) || meta("og:type") === "product" || dataPrice !== null;
+    // Only with a known currency: "$" alone could be several.
+    const price = dataPrice ?? (isProduct && currency ? priceByHeading() : null);
     if (!isProduct || !title) return null;
     const canonical = document.querySelector('link[rel="canonical"]')?.href;
     const url = canonical?.startsWith("https://") ? canonical : location.href.split("#")[0];
     return { title: String(title).slice(0, 300), price, currency, url, image: productImage(product, meta) };
+  }
+
+  // A page that doesn't say it's a product (e.g. "call us for the price"), when you say it is:
+  // you opened it from a match, or clicked "Save this page". Its heading is the name.
+  function readAnyPage() {
+    const meta = (key) => document.querySelector(`meta[property="${key}"], meta[name="${key}"]`)?.content?.trim();
+    const headings = document.querySelectorAll("h1");
+    const heading = headings.length === 1 ? headings[0].textContent.trim().replace(/\s+/g, " ") : "";
+    const title = heading || meta("og:title") || document.title.trim() || location.hostname;
+    return { title: title.slice(0, 300), price: null, currency: siteCurrency() || "",
+      url: location.href.split("#")[0], image: productImage(null, meta) };
+  }
+
+  async function offerThisPage() {
+    if (!location.href.startsWith("https://")) return; // the backend keeps https shop links only
+    const reply = await chrome.runtime.sendMessage({ type: "getFind" });
+    if (!reply?.find || start || panel.style.display === "block" || !host.isConnected) return; // already boxing
+    if (reply.page === "picked") return showProduct(readAnyPage());
+    if (reply.page === "elsewhere") {
+      hint.append(el("button", { onclick: () => showProduct(readAnyPage()) }, "Save this page instead"));
+    }
   }
 
   // The product photo: from the product data, else the page's share image. https only.
@@ -583,6 +611,34 @@
       .map((e) => parsePrice(e.textContent)).filter((p) => p !== null));
     // The price can appear twice (e.g. a sticky header). Different values: don't guess.
     return prices.size === 1 ? [...prices][0] : null;
+  }
+
+  // The price shown with the product's name, when the product data leaves it out (some Shopify
+  // shops). Looks in the smallest part of the page that holds the heading and a price, so
+  // "you may also like" prices don't count. Crossed-out and hidden ones are skipped. Several
+  // different prices, or a range: don't guess.
+  function priceByHeading() {
+    const prices = new Set();
+    for (const heading of document.querySelectorAll("h1")) {
+      if (!isShown(heading)) continue;
+      let part = heading.parentElement;
+      for (let i = 0; i < 5 && part && part !== document.body; i++, part = part.parentElement) {
+        const found = [...part.querySelectorAll('[class*="price" i], [class*="price" i] *')]
+          .filter((e) => !e.children.length && isShown(e) && !e.closest('del, s, strike, [class*="compare" i], [class*="was" i]'))
+          .map((e) => e.textContent.trim()).filter((t) => /\d/.test(t));
+        if (!found.length) continue;
+        // The whole text is one price. "7.600,00 €" isn't read: it could be taken for 7.6.
+        const isPrice = (t) => t.length <= 20 && /^[^\d.,]*(\d{1,3}(,\d{3})+|\d+)(\.\d{2})?[^\d.,]*$/.test(t) && /[$£€]|RM|[A-Z]{3}/.test(t);
+        if (!found.every(isPrice)) return null; // a range or something unclear: look no further
+        found.forEach((t) => prices.add(parsePrice(t)));
+        break;
+      }
+    }
+    return prices.size === 1 ? [...prices][0] : null;
+  }
+
+  function isShown(element) {
+    return element.checkVisibility ? element.checkVisibility({ visibilityProperty: true }) : true;
   }
 
   function findProduct(node) {
@@ -618,12 +674,14 @@
   }
 
   // Checks the price and currency the user can edit. Returns null (and says why) if they're wrong.
+  // An empty price is fine: some shops only give one if you ask.
   function readPrice(inputs) {
     const price = parsePrice(inputs.price.value);
     const currency = inputs.currency.value.trim().toUpperCase();
-    if (price === null) return alertInPanel("Enter a price (numbers only)."), null;
+    const empty = !inputs.price.value.trim() && !inputs.price.validity?.badInput; // "abc" also reads as ""
+    if (price === null && !empty) return alertInPanel("Enter a price (numbers only), or leave it empty."), null;
     if (!/^[A-Z]{3}$/.test(currency)) return alertInPanel("Currency must be 3 letters, like SGD or MYR."), null;
-    return { price: price.toFixed(2), currency };
+    return { price: price === null ? null : price.toFixed(2), currency };
   }
 
   function showSaveProduct(product, find) {
@@ -638,7 +696,7 @@
       el("div", { className: "name" }, product.title),
       el("p", { className: "muted" },
         `For the ${find.identification.item_name} you selected ${minutes} min ago`),
-      el("label", {}, product.price == null ? "Price (not found on page: type it)" : "Price (from this page)", inputs.price),
+      el("label", {}, product.price == null ? "Price (not found on page: type it, or leave empty)" : "Price (from this page)", inputs.price),
       el("label", {}, "Currency", inputs.currency),
       el("label", {}, "Save to board", boardSelect),
       newBoardRow,
@@ -667,7 +725,7 @@
     }
     const board = boardSelect.selectedOptions[0];
     panel.replaceChildren(
-      el("p", {}, `Saved ✓ ${priced.currency} ${priced.price}${boardId ? ` to ${board.textContent}` : ""}`),
+      el("p", {}, `Saved ✓ ${priced.price ? `${priced.currency} ${priced.price}` : "without a price"}${boardId ? ` to ${board.textContent}` : ""}`),
       el("p", { className: "muted" }, reply.photoError ? `Photo not saved: ${reply.photoError}` : "Product photo saved ✓"),
       el("div", { className: "row" }, el("button", { onclick: close }, "Done")),
     );
@@ -753,7 +811,10 @@
   const resultsOnPage = !productOnPage && isShopSite() ? readSearchResults(MAX_RESULTS) : [];
   if (productOnPage) showProduct(productOnPage);
   else if (resultsOnPage.length >= 2) showSearch(resultsOnPage);
-  else startSelect();
+  else {
+    startSelect();
+    offerThisPage();
+  }
 
   // Small DOM helper. Text always goes in as text, never as HTML.
   function el(tag, props = {}, ...children) {
