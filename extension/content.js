@@ -88,6 +88,8 @@
       .info .title { font-size: 13px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2;
         -webkit-box-orient: vertical; overflow: hidden; }
       .price { font-size: 15px; font-weight: 700; color: #1d1d1b; }
+      .price-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+      .alike { font-size: 12px; font-weight: 600; color: #2f6b4f; white-space: nowrap; }
       .meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; color: #777; }
       .badge { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: #fdf1e1; color: #9a5b12; }
       .note { font-size: 12px; color: #888; margin: 8px 0 0; }
@@ -238,7 +240,7 @@
     const chips = [item.product_type, item.colour, item.material, item.style, item.brand]
       .filter(Boolean).map((text) => el("span", { className: "chip" }, text));
     const visual = visualSection();
-    const google = googleSection(country, item.search_phrases, () => visual.run());
+    const google = googleSection(country, item.search_phrases, visual.run);
     panel.classList.add("results");
     panel.replaceChildren(
       el("div", { className: "head" },
@@ -272,7 +274,7 @@
   // keeps only shops listing in your country's currency (switching reuses the same search).
   // The words searched are shown and can be changed, as the model can misread a logo or a
   // colour. Its other phrases are one click. New words cost a search.
-  function googleSection(country, phrases, onNoResults) {
+  function googleSection(country, phrases, searchByPhoto) {
     const place = country === "MY" ? "Malaysia" : "Singapore";
     const list = el("div", {});
     const localOnly = el("input", { type: "checkbox", onchange: () => load() });
@@ -318,28 +320,31 @@
       if (typeof reply?.query === "string") showWords(reply.query);
       busy(false);
       if (!reply?.ok) return say(reply?.error || "Couldn't search");
-      const { matches, found, local } = reply.result;
+      const { matches, found, local, weak } = reply.result;
       if (!matches.length) {
         if (localOnly.checked && found) return say(`None of the ${found} results are listed in ${place}'s currency.`);
         say("No matches found by name.");
-        return onNoResults(); // nothing to pick from: look by photo instead
+        return searchByPhoto(); // nothing to pick from: look by photo instead
       }
       list.replaceChildren(...matches.map(googleMatch),
         el("p", { className: "note" }, `Ranked from ${localOnly.checked ? local : found} Google Shopping results.`));
+      // Not for the local switch: it only hides shops, so it shouldn't spend a photo search.
+      if (weak && !localOnly.checked) searchByPhoto("These don't look very close, so Nookmark searched by photo too.");
     };
     return { node, load };
   }
 
   // Visual search (Google Lens): products that look like the screenshot, for when the name
   // search missed. Runs once per item: on "None of these", or by itself when the name search
-  // found nothing. It sends the screenshot to Google, so only when asked or needed.
+  // found nothing or nothing that looks close (the backend decides: VISUAL_AUTO_BELOW). It
+  // sends the screenshot to Google, so only when asked or needed. `why`: shown if it ran by itself.
   function visualSection() {
     const list = el("div", {});
     const ask = el("button", { className: "link-button", onclick: () => run() }, "None of these? Search by photo");
     const node = el("div", { className: "visual" }, ask, list);
     let started = false;
     const say = (text) => list.replaceChildren(el("p", { className: "note" }, text));
-    const run = async () => {
+    const run = async (why) => {
       if (started) return;
       started = true;
       ask.remove();
@@ -347,6 +352,7 @@
         ...[1, 2, 3].map(() => el("div", { className: "skeleton" })));
       const reply = await chrome.runtime.sendMessage({ type: "visualMatches" });
       if (!reply?.ok) return say(reply?.error || "Couldn't search by photo");
+      if (why) node.prepend(el("p", { className: "note" }, why)); // only once it really has
       const { matches, found } = reply.result;
       if (!matches.length) return say("Nothing that looks like it in shops. Try the shop searches below.");
       list.replaceChildren(el("div", { className: "section-head" }, el("span", { className: "section-title" }, "Found by photo")),
@@ -383,6 +389,15 @@
     return `${shop.price_varies ? "From " : ""}${money(shop.price, currency)}`;
   }
 
+  // "83% alike": how much CLIP finds the product photo looks like the screenshot. Not the
+  // chance that it's the same product (a wrong one of the same kind often gets 80% or more),
+  // and not the order: that also counts the description and the brand.
+  function alike(score) {
+    if (typeof score !== "number" || !Number.isFinite(score)) return "";
+    return el("span", { className: "alike", title: "How much the photos look alike. Not how likely it is the same product." },
+      `${Math.round(Math.min(1, Math.max(0, score)) * 100)}% alike`);
+  }
+
   function overseasBadge(shop) {
     return shop.local ? "" : el("span", { className: "badge", title: "The shop lists it in another currency: often an overseas shop" },
       `Listed as ${shop.original_price}`);
@@ -409,8 +424,10 @@
       el("span", { className: "rank" }, String(match.rank))),
     el("span", { className: "info" },
       el("span", { className: "title" }, match.title),
-      el("span", { className: "price" }, several && match.price != null
-        ? `From ${money(match.price, match.currency)}` : shopPrice(match, match.currency)),
+      el("span", { className: "price-row" },
+        el("span", { className: "price" }, several && match.price != null
+          ? `From ${money(match.price, match.currency)}` : shopPrice(match, match.currency)),
+        alike(match.photo_score)),
       meta));
     if (!several) return card;
     card.setAttribute("aria-expanded", "false");
@@ -709,7 +726,7 @@
     return el("a", { className: "match", href: match.url, onclick: open },
       el("span", { className: "rank" }, String(match.rank)),
       el("img", { src: match.image, alt: "" }),
-      el("span", {}, el("span", { className: "title" }, match.title), el("span", { className: "muted" }, price)),
+      el("span", {}, el("span", { className: "title" }, match.title), el("span", { className: "muted" }, price), alike(match.photo_score)),
     );
   }
 

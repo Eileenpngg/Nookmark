@@ -87,6 +87,18 @@ def test_ranks_google_results_by_photo(client, google):
     assert body["found"] == 5 and body["local"] == 4 and body["compared"] == 5
 
 
+@pytest.mark.parametrize(("names", "cut_off", "weak"), [
+    (["red", "tan"], 0.85, False),  # one close match is enough, wherever it's ranked
+    (["red", "blue"], 0.85, True),
+    (["red", "blue"], 0, False),  # turned off
+    ([], 0.85, False),  # nothing found is its own case
+])
+def test_weak_when_no_match_looks_like_the_screenshot(client, google, monkeypatch, names, cut_off, weak):
+    monkeypatch.setattr(shopping.settings, "visual_auto_below", cut_off)
+    google.results = [item(name, n) for n, name in enumerate(names, start=1)]
+    assert find(client).json()["weak"] is weak
+
+
 def test_details_are_googles_listing_and_the_token_stays_on_the_server(client, google):
     match = find(client).json()["matches"][1]
     assert match["source"] == "Overseas Lights" and match["price"] == "120.00"

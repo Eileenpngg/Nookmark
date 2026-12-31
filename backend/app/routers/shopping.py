@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app import matching, shopping, visual
 from app.auth import CurrentUser
+from app.config import settings
 from app.db import get_db
 from app.enums import CURRENCY, Country
 from app.images import MAX_UPLOAD_BYTES, InvalidImage, prepare_image
@@ -43,6 +44,7 @@ class ShoppingResult(BaseModel):
     local: int  # of those, listed in the country's own currency
     compared: int  # different products whose photo was compared
     skipped: int
+    weak: bool  # no match looks much like the screenshot (VISUAL_AUTO_BELOW): try the photo search
 
 
 class VisualResultMatch(BaseModel):
@@ -110,7 +112,8 @@ def shopping_matches(
                                      image=product.image, currency=CURRENCY[country], rank=n,
                                      **s.model_dump(exclude={"index"})))
     return ShoppingResult(matches=matches, found=len(products), local=sum(p.local for p in products),
-                          compared=len(scored), skipped=len(groups) - len(scored))
+                          compared=len(scored), skipped=len(groups) - len(scored),
+                          weak=bool(matches) and max(m.photo_score for m in matches) < settings.visual_auto_below)
 
 
 @router.post("/link")

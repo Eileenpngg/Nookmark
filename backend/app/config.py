@@ -37,6 +37,11 @@ class Settings(BaseSettings):
     # upload may count too), so its own lower caps. It also counts towards the shopping caps.
     visual_per_day: int = 5  # per user, rolling 24 hours
     visual_all_users_per_day: int = 10
+    # Photo search starts by itself when none of the text matches has a photo at least this
+    # like the screenshot (photo_score, -1 to 1). 0 = only on request or when nothing is found.
+    # A trial value: on the 22 test screenshots 0.85 would start it for 10, including 3 of the 4
+    # with no right product in the top 3. The score alone doesn't tell right from wrong well.
+    visual_auto_below: float = 0.85
     # Send the session cookie over HTTPS only. Chrome and Firefox count http://localhost as
     # secure, so this works locally too; only turn it off for another local host name.
     cookie_secure: bool = True

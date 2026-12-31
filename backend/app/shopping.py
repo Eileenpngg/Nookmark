@@ -201,9 +201,7 @@ def names_in(title: str, names: list[str]) -> int:
 
 
 def named_first(scored: list[Scored], titles: list[str], names: list[str]) -> list[Scored]:
-    """Products whose title has the brand (or the words the user typed) before the others; in
-    each part the order stays by looks. CLIP can't read a brand: without this, a search with
-    27 Simplus coffee makers in it showed none. No title has it: the order doesn't change."""
+    """It moves products with the right brand to the top, and keeps the most similar-looking ones first within each group"""
     return sorted(scored, key=lambda s: -names_in(titles[s.index], names))
 
 
