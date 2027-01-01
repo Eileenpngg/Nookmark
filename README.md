@@ -4,6 +4,35 @@ While watching a home or furniture reel, drag a box around an item. Nookmark ide
 
 Screenshots are taken by you, in your own browser. Nookmark never logs in to Instagram or TikTok and never scrapes accounts.
 
+## Demo
+
+From a lamp in a TikTok post to a saved product on a board.
+
+### 1. Box an item
+Drag a box around anything in the post and **Confirm** the screenshot is correct before sending.
+
+<img width="1379" height="953" alt="image" src="https://github.com/user-attachments/assets/62d404f0-c139-46d6-a798-495e7d89b07c" />
+
+### 2. See the closest matches
+A vision model analyses and describes the item, Nookmark searches Google Shopping, and CLIP ranks
+the results by how much they look like it.
+
+Here none looked close enough, so Nookmark also searched by photo with Google Lens.
+
+<img width="1319" height="904" alt="image" src="https://github.com/user-attachments/assets/3e49f733-4fa3-46ca-8396-f094b856cd4f" />
+
+### 3. Save it from the shop's page
+Once you choose the shop to visit. You can save the name, price and photo from the shop's own page. 
+
+You can choose the vision board that you want to save the item to as well.
+
+<img width="1603" height="945" alt="image" src="https://github.com/user-attachments/assets/d1e8ee8b-be45-429f-aaed-56f711c76b62" />
+
+### 4. Find it on your board
+You can login to Nookmark's website to view your vision boards and its saved items, which can be exported to Excel for easy calculations and sorting.
+
+<img width="1717" height="913" alt="image" src="https://github.com/user-attachments/assets/08333029-989b-4fc3-b6e0-f35f4b5c143d" />
+
 ## Stack
 
 - **Backend:** FastAPI, SQLAlchemy, SQLite (PostgreSQL later), Python 3.14, managed with [uv](https://docs.astral.sh/uv/)
