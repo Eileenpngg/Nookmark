@@ -1,8 +1,30 @@
 # Nookmark
 
-While watching a home or furniture reel, drag a box around an item. Nookmark identifies it with a vision model, searches Google Shopping as seen from your country (Malaysia or Singapore; overseas shops can appear too) and right there shows the 3 products whose photo looks most like your screenshot and the item it identified. If none of them is right (or the name search finds nothing that looks close), **Search by photo** finds shops selling things that look like your screenshot, with Google Lens. Shopee, Lazada and IKEA search links are there too. Open the product you want and save it from its page, with its product photo, price and link, onto a vision board. Export everything to Excel, grouped by product type with totals per currency. Prices and links always come from a shop's page, Google's listing or you, never from the AI.
+Nookmark is a Chrome extension + web app that turns furniture you spot in
+home-decor reels into a shopping list. I built it to track down the pieces I
+kept seeing on TikTok while gathering inspiration for my BTO.
 
-Screenshots are taken by you, in your own browser. Nookmark never logs in to Instagram or TikTok and never scrapes accounts.
+## How it works
+
+1. While scrolling a reel, drag a box around an item you like.
+2. A vision model identifies it — its type, colour and material. If it misreads
+   something (usually from a blurry screenshot), you can edit the search words
+   yourself.
+3. Nookmark searches Google Shopping as seen from your country (Singapore or
+   Malaysia; overseas shops can appear too) and shows the 3 products whose photo
+   looks closest to your screenshot and the item it identified. 
+   
+   Common Singapore preferred shopping sites such as Shopee, Lazada
+   and IKEA search links are there for convenience too.
+   
+4. Nothing close? **Search by photo** uses Google Lens to find shops selling
+   things that look like your screenshot.
+5. Open the one you want and save it to a vision board — with its photo, price
+   and link.
+6. Export everything to Excel, grouped by product type with totals per currency for easy calculations.
+
+Prices and links always come from a shop's page, Google's listing or you, it never comes
+from the AI.
 
 ## Demo
 
@@ -61,30 +83,47 @@ Code changes reload automatically: `backend/app`, `frontend/src` and `frontend/p
 
 Open http://localhost:5180 and **Create an account** (email + password, at least 8 characters). Log in to the extension with the same email and password.
 
-Upgrading from the access-token version? Those accounts are removed (they had no password) but your items are kept. Sign up, then take them back:
-
-```bash
-docker compose exec backend python -m app.users claim-unowned you@example.com
-```
-
-Or delete them instead: `docker compose exec -it backend python -m app.users delete-unowned` (asks first; the accuracy test set keeps its own copies of the screenshots).
-
-Other account tasks (run by whoever runs the server): `list`, `reset-password you@example.com` (asks for the new password and signs out every session), `script-token you@example.com` (a 30-day token for scripts like `accuracy.collect`).
-
 ## Chrome extension
 
+### Setup
 1. Start the backend (`docker compose up`).
 2. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, pick the `extension/` folder.
 3. Right-click the Nookmark icon → **Options**, log in with your Nookmark email and password.
-4. On any page with a reel, click the Nookmark icon, drag a box around an item, pick your country, then **Confirm**. You get what the item is, its **3 closest matches** from Google Shopping (any shop), and **Shopee, Lazada and IKEA search links**. Nothing is saved yet: the extension remembers this find and the page you found it on, which becomes the item's **Source** link (in memory, for 2 hours, cleared when Chrome closes).
-   - How: the backend searches Google Shopping for brand + colour + item name when the item has a brand (e.g. "CASABREWS cream espresso machine"), otherwise for the model's most detailed search phrase (e.g. "green ceramic bubble vase"; the shop links use the shorter name) in your country (one search, cached for a day), downloads the ~40 result photos from Google's image servers and ranks them by photo and description.
-   - The words it searched are shown and can be changed: type your own, or click one of the model's other phrases. That's for when it misreads something (a Breville coffee machine was once read as "La Pavoni", so only La Pavoni machines came back). The results are then ranked by your words too, not by what the model said. Products whose title has the words you added come first. New words cost one search; words already searched that day are free.
-   - The 3 matches are 3 different products. Listings with the same title and photo are grouped, and one with several shops shows the lowest price found and opens a list of shops, cheapest first. "From" means the price differs by shop, size or option; delivery isn't included.
-   - Each match shows Google's listing: name, shop, price in your currency. A shop that lists in another currency is marked, e.g. "Listed as US$350": often an overseas shop. Tick **Singapore shops only** (or Malaysia) to keep only shops listing in your currency; that reuses the same search.
-   - Each match shows how much its photo looks like your screenshot ("83% alike", the CLIP photo score). It isn't the chance of it being the same product: a different one of the same kind often gets 80% or more. The order also counts the description and the brand, so the highest percentage isn't always first. Photo search results have none, as Google Lens gives no score.
-   - **None of these? Search by photo** runs a visual search: the backend sends your boxed screenshot to Google Lens (through SerpApi) and shows the first 3 results from shops, in Lens's order. It runs by itself when the name search finds nothing, or when none of its matches has a photo that looks much like the screenshot (photo score under `VISUAL_AUTO_BELOW`, default 0.85; 0 turns this off), and at most once per item. That cut-off is a trial: on the 22 test screenshots it would start the photo search for 10, including 3 of the 4 with no right product in the top 3, so the score is only a rough sign (the same screenshot is answered from a cache). Social and video sites (Instagram, YouTube, TikTok, Pinterest…) are left out. Lens shows a price for only some results; one is shown only if it's in your country's currency, otherwise "Price on its page". In a first check on the mushroom lamp test case, Lens's first result was the exact product the name search had missed.
-5. Clicking a match (or, when several shops list it, a shop in its list) looks up that shop's own page and opens it in a new tab, so the reel stays open. If Google has no link for that shop, the first shop it does have opens instead, so check the price on the page. On a shop's search page you opened yourself, clicking the Nookmark icon compares the results on screen in the same way; **View more results** closes the panel so you can browse, and clicking the icon again after scrolling compares the newly loaded ones.
-6. On the product you want, click the Nookmark icon: **Save this product** shows the product's name, price, currency and photo, read from the page (standard product data, meta tags or microdata), for the item you found. Pick a board (or **+ New board…**) and **Save**. The backend downloads the product photo from the shop's image server (see Security). Only Shopee, Lazada, IKEA and Google Shopping image servers are allowed, so for a product you opened from the Google matches on another shop, Google's photo of it is saved instead; boards only ever show shop photos, never your screenshot, which is kept privately as what the item was identified from. If the page has no readable price, you type it. Prices come from the shop page or from you, never from the AI.
+
+### Finding an item
+On any page with a reel, click the Nookmark icon, drag a box around an item, pick your country, then **Confirm**. 
+
+You get what the item is, its **3 closest matches** from Google Shopping (any shop), and **Shopee, Lazada and IKEA search links**. 
+
+Nothing is saved yet: the extension remembers this find and the page you found it on, which becomes the item's **Source** link (in memory, for 2 hours, cleared when Chrome closes).
+
+How it works:
+**The search.** The backend runs one Google Shopping search in your country (cached for a day), downloads the ~40 result photos, and ranks them by how much each looks like your screenshot and the identified item. It searches by brand + colour + item when a brand is visible, otherwise by the model's most detailed phrase (e.g. "green ceramic bubble vase").
+
+**Fixing the search.** If the model misreads something, edit the words or pick one of its other phrases. Results are then ranked, with matching titles first. New words cost one search; words already searched that day are free since its cached.
+
+**The matches.** Listings with the same title and photo are grouped and one with several shops shows the lowest price found and opens a list of shops, cheapest first. Each shows Google's listing — name, shop, price in your currency. Each match how much its photo looks like your screenshot ("83% alike", the CLIP photo score). It isn't the chance of it being the same product. The order also weighs description and brand, so the highest % isn't always first. Toggle **Singapore shops only** (or Malaysia) to hide other-currency shops.
+
+**Search by photo.** If none fit, clicking this sends your screenshot to Google Lens through SerpAPI and shows the first 3 shop results from the shops in Lens's order. It runs automatically when the name search finds nothing, or when no match's photo score clears `VISUAL_AUTO_BELOW` (default 0.85). Social and video sites are skipped; Lens shows a price only when it's in your currency, otherwise "Price on its page".
+
+### Opening and saving
+Click a match to open that shop's page in a new tab, keeping the reel open. On a shop's own search page, clicking the icon compares the on-screen results the same way.
+
+On a shop's search page you opened yourself, clicking the Nookmark icon compares the results on screen in the same way; 
+
+On the product page, click the icon → **Save this product**: it reads the name, price, currency and photo from the page, you pick a board, and save. Boards only saves from the shop's photo, instead of your screenshot. If the page has no price, you can type it. Prices and links always come from the shop page or you instead of the AI.
+
+### Permissions
+Nookmark asks for only what it needs:
+
+- **`activeTab`** — screenshots the current tab, and only after you click the icon.
+- **`scripting`** — draws the selection box.
+- **`storage`** — remembers your country, last-used board, email and session token.
+- **Network access to `http://localhost:8100` only** — the backend is the one host it talks to; it has no access to any shop site.
+
+**Your data.** Your latest find is held in memory-only session storage that the shop pages you visit can't read. Your password is never stored, and the session token is kept out of reach of page scripts; logging out ends the session on the server. The screenshot is cropped in your browser and sent only when you press **Confirm** — to the backend and the vision model (Groq), and to SerpApi / Google Lens only when a photo search runs (whether you trigger it or it starts automatically).
+
+The backend downloads the product photo from the shop's image server (see Security). Only Shopee, Lazada, IKEA and Google Shopping image servers are allowed, so for a product you opened from the Google matches on another shop, Google's photo of it is saved instead. If the page has no readable price, you type it. Prices come from the shop page or from you, never from the AI.
 
 A page with several marked-up prices (search or category results) is not treated as a product page. A shop page that shows no price or product data ("call us for the price") can still be saved: if you opened it from a match, the save panel opens with the page's heading as the name; otherwise click **Save this page instead**. The price can be left empty. When the product data has a currency but no price, the price shown next to the product's name is used, unless there are several. Search results are found by their links, not the shop's class names (which change often): a result is a link shaped like a product page (Shopee `…-i.<shop>.<item>`, Lazada `/products/…-i<id>.html`, IKEA `/p/…-<8 digits>/`) with a photo in the same card. The card's price skips crossed-out "was" prices; it's only shown in the list, and the saved price is read again on the product page. When you save a product you opened from the top 3 (Google matches, or on a shop's search page), the item records that the ranking found it and at which rank (`match_step` `ranked`, `match_rank` 1-3); `edited` if you had changed the search words, so it doesn't count as the model's hit; from the photo search, `visual` and its rank; otherwise `manual`. That's the real-use hit rate for the accuracy stats. Lazada puts no price in its product data, so on Lazada product pages the sale price is read from the page itself (not the crossed-out original price or "you may also like" prices); the currency comes from the site (`.sg` = SGD, `.com.my` = MYR).
 
@@ -92,7 +131,15 @@ Permissions: `activeTab` (screenshot only the tab you clicked the icon on, only 
 
 ## Web app
 
-http://localhost:5180 asks you to log in, then shows your **boards** as a mood-board mosaic: each with a cover collage of up to 4 product pictures, its name, description, item count and when it last changed. **New board** creates one. Open a board to see it as a product catalogue: its name and item count, product-type pills with counts, sort (latest, price, name) and search, and a card per product with the shop's photo, shop tag, price, a **Shop** button and a **Seen on TikTok** link to the reel it came from. The **⋯** menu on a card edits it (name, type, brand, price, currency, shop link, board) or deletes it. Items saved before boards (or without one) are under **Not on a board**. **Export to Excel** downloads every item. Edits are checked in the browser first and only the changed fields are sent; the API checks them again. Shop links are shown only if they are `https://`. You stay logged in with a session cookie; **Remember me** keeps it for 30 days, otherwise it ends when the browser closes.
+Open http://localhost:5180 and log in.
+
+**Boards.** Your boards show as a mosaic — each with a cover collage of up to 4 product photos, its name, description, item count and last-changed date. **New board** creates one.
+
+**Inside a board.** A product catalogue with type pills (and counts), sort (latest, price, name) and search. Each card shows the shop's photo, shop tag, price, a **Shop** button, and a **Seen on TikTok** link back to the reel. The **⋯** menu edits a card (name, type, brand, price, currency, shop link, board) or deletes it. Items saved before boards existed, or without one, sit under **Not on a board**.
+
+**Export.** **Export to Excel** downloads every item.
+
+Edits are validated in the browser and re-checked by the API, which sends only changed fields; shop links show only if they're `https://`. A session cookie keeps you logged in — **Remember me** for 30 days, otherwise until the browser closes.
 
 ## Tests
 
@@ -101,9 +148,13 @@ cd backend
 uv run pytest
 ```
 
-Tests use an in-memory database, never the real one. They never download photos or load the image model (a stand-in compares average colours, and a description names a colour). Two tests run the real models; they're skipped unless you ask for them: `RUN_MODEL_TESTS=1 uv run pytest tests/test_matches.py`.
+Tests use an in-memory database and never touch the real one, download photos, or load the image model (a stand-in compares average colours). Two tests exercise the real models and are skipped unless you opt in:
 
-Web app tests (Vitest + Testing Library, against a fake API). They need Node 22+, so run them in the container:
+```bash
+RUN_MODEL_TESTS=1 uv run pytest tests/test_matches.py
+```
+
+Web-app tests (Vitest + Testing Library against a fake API) need Node 22+, so run them in the container:
 
 ```bash
 docker compose run --rm --no-deps frontend npm test
@@ -113,10 +164,19 @@ docker compose run --rm --no-deps frontend npm test
 
 How often identify gets the product right, measured on real screenshots with answers labelled by hand.
 
-1. Save items with the Chrome extension as usual (from the product page of the exact product, if you find it).
-2. `cd backend && NOOKMARK_TOKEN=nm_... uv run python -m accuracy.collect` (token from `python -m app.users script-token you@example.com`): copies their screenshots into `backend/accuracy/images/` and adds rows to `backend/accuracy/cases.csv`. The answer columns stay empty, so labels aren't copied from the model.
-3. Fill in each row: `true_type`, `must_words` (words a search phrase must contain to find the item: `;` = and, `|` = or, e.g. `basket; seagrass|rattan`), `true_brand` (`none` if no brand is visible).
-4. `uv run python -m accuracy.run --label baseline`: runs the real model on every labelled screenshot (about 3 a minute on Groq's free tier; it waits when asked) and writes `backend/accuracy/runs/<date>-<label>.json` (summary) and `.csv` (each image). Add `--prompt v1` (or `v2`, `v4`, `v5`) to rerun another prompt version on the same cases (`backend/accuracy/prompts.py`).
+1. Save items with the extension as usual (from the exact product's page where you can find it).
+2. Copy them into the test set:
+   ```bash
+   cd backend
+   NOOKMARK_TOKEN=nm_... uv run python -m accuracy.collect
+   ```
+   (token from `python -m app.users script-token you@example.com`). Screenshots go to `accuracy/images/`, rows to `accuracy/cases.csv`, with answer columns left blank.
+3. Label each row: `true_type`, `must_words` (`;` = and, `|` = or, e.g. `basket; seagrass|rattan`), `true_brand` (`none` if no brand is visible).
+4. Run it:
+   ```bash
+   uv run python -m accuracy.run --label baseline
+   ```
+   Writes `accuracy/runs/<date>-<label>.json` and `.csv`. Add `--prompt v1` (or v2/v4/v5) to rerun another prompt version on the same cases.
 
 Measured:
 - **Type:** is the product type right?
@@ -124,13 +184,11 @@ Measured:
 - **Search phrases:** do the first phrase, and any phrase, contain the words needed to find the item?
 - **Brand:** is it correct, missed, wrong, or **invented** (a brand that isn't in the picture)?
 
-Name length is reported but not scored. Answers are cached by image and exact request settings, so re-runs are free and changing the prompt re-asks the model.
-
-The screenshots are of other people's videos, so they stay on your machine (git-ignored); the labels and run results are committed.
+Answers are cached by image and request settings, so re-runs are free. Screenshots stay on your machine (git-ignored); labels and run results are committed.
 
 ### Results
 
-`qwen/qwen3.8-27b` on Groq, 22 hand-labelled screenshots of mixed products (16 home furniture/decor, 6 other, e.g. coffee machine, hair dryer, guitar). The labels ask for the specific words visible in the shot (colour, material, plant species), not just "sofa". All three prompt versions were rerun on the same 22 cases on 26 Dec 2026, one run each:
+`qwen/qwen3.8-27b` on Groq, 22 hand-labelled screenshots (16 home/decor, 6 other), live prompt (v3):
 
 | Measure | v1: first prompt | v2: plain names | v3: plain names + keep details (live) |
 |---|---|---|---|
@@ -144,22 +202,7 @@ The screenshots are of other people's videos, so they stay on your machine (git-
 
 Run files: `backend/accuracy/runs/2026-12-26-v1-rerun.json`, `-v2-rerun`, `-v3-rerun` (the `.csv` next to each has every answer).
 
-**How the prompt changed.** On its first run (16 Dec), v1 often named items like shop listing titles ("Pilea Peperomioides Variegated Plant in Black Pot"). v2 added a rule asking for plain names, but its search phrases also lost detail: "potted plant" instead of the species, and a framed print without its subject. That cost 4 first-phrase hits. v3 keeps names plain but tells the model to keep colour, material and specific names in the search phrases. That won back 2 of the 4 (the print's subject, the tissue box's walnut) and found a white mushroom lamp the others missed. v3 ties v1 on any-phrase hits (19/22). It still says "potted plant" for the pilea.
-
-**A fourth version, tried and not used.** v3 believes brand names in captions (see [Prompt injection](#prompt-injection)). v4 accepted only a brand on the product itself. It fixed the false caption, but had two costs. In a one-off check it left the brand out for an ordinary caption too ("my new IKEA table"), which usually helps find the item. It also scored lower on the 22 cases: type 20, name 20, first phrase 15, any phrase 18, brand 21. The lower scores come from two screenshots and one run, so they may be chance. v3 stayed live.
-
-**A fifth version, also not used.** v5 told the model to end each search phrase with the product, never a part of it, after "cream espresso machine pressure gauge" made Google list loose gauges. The model didn't always follow it: "Yamaha acoustic guitar natural top" stayed the same, and a broader phrase still ended in "pressure gauge". Scores on the 22 cases: type 20, name 20, first phrase 17, any phrase 18, brand 21, so nothing rose. The drop is one screenshot (it named the sideboard under the garden gnomes), which may be chance. Building the search in code for branded items fixed that case instead ([top-3 test](#top-3-ranking)). One screenshot got no usable answer at first and was asked again.
-
-**Misses that every version shares:**
-- An incense holder named "metal bird sculpture".
-- A stone bowl typed as decor instead of kitchen.
-- A hair dryer whose product line ("nanocare") was read as the brand instead of the smaller "Panasonic" on the handle.
-
-**Limits:**
-- Only 4 of the 22 screenshots show a brand, and the model got 3 of those. In the other 18 the right answer is "no brand", so 21/22 mostly shows that it doesn't invent brands here. In real use it has misread small or blurry logos (Breville as "La Pavoni", Ninja as "Niva").
-- This is a small set, so one screenshot is about 4.5 points. A one-case gap (v1 18 vs v3 17) is within noise.
-- The version comparison is one run each, and the model isn't fully repeatable ([how much it varies](#consistency)). On the 26 Dec rerun, v1's names came out short (2.9 words), unlike its 16 Dec run, so name length is reported rather than scored.
-- The labels say whether a phrase *could* find the item, not whether Google Shopping actually returned it (the [top-3 test](#top-3-ranking) checks that). One item (a pendant sold only in Canada) can't be found from Singapore at all.
+**Known limits.** The set is small (~4.5 points per screenshot, so one-case gaps are noise), version comparisons are one run each and the model isn't fully repeatable, and only 4 of 22 shots show a brand. Labels say whether a phrase *could* find the item, not whether Google actually returned it (the top-3 test checks that).
 
 ### Consistency
 
@@ -173,28 +216,31 @@ Does the model give the same answer to the same screenshot? `uv run python -m ac
 | First search phrase | 10/22 | 16 | 1 | 5 |
 | Any search phrase | not compared | 19 | 0 | 3 |
 
+Results:
 - **Type and brand never changed.** The wording of names and phrases often does ("wall sconce", "wall lamp"), but that rarely changes whether they're right.
 - **One screenshot's first phrase was right only sometimes:** the mushroom lamp, in 1 of 3 tries. "White mushroom table lamp" was right; "touch sensor table lamp" and "mushroom table lamp touch control" each left out a needed word. That phrase is what Google Shopping is searched with, so the results can differ between tries.
-- **Mistakes repeat.** What the model gets wrong, it nearly always gets wrong every time, so asking again wouldn't help.
+- **Mistakes repeat.** What the model gets wrong, wilol nearly always gets wrong every other time, so asking again wouldn't help.
 
 Run file: `backend/accuracy/runs/2026-12-29-consistency.json`.
 
+
 ### Top-3 ranking
 
-Does the app's order put a right product in the top 3, and is it better than Google's own order? `uv run python -m accuracy.ranking` takes the saved v3 answers, searches Google Shopping with the same phrase the extension sends and ranks the results with the app's own code. Results and photos are saved, so reruns are free and compare the same products. 30 Dec 2026, 22 screenshots, one run:
+Does the app's order put a right product in the top 3, and beat Google's own order? `uv run python -m accuracy.ranking` takes the saved v3 answers, searches Google Shopping with the phrase the extension sends, and ranks with the app's code (results and photos are saved, so reruns compare the same products). 30 Dec 2026, 22 screenshots:
 
 | Measure | Google's order | Photo only | Photo + description, brand first (live) |
 |---|---|---|---|
 | A right product in the top 3 | 17/22 | 17/22 | 18/22 |
 | First result is right | 12/22 | 11/22 | 12/22 |
 | Right products shown | 37/66 | 36/66 | 35/66 |
-| Right kind of product shown | 58/66 | 59/66 | 59/66 |
 
+Results: 
 - **The three orders are about equal here:** the differences are one or two screenshots out of 22.
-- **The test favours Google.** A product counts as right if its *title* has the labelled words, and Google searches by text. It can't show which products *look* closest, so the weights haven't been changed on this result alone.
+- **The test favours Google.** A product counts as right if its *title* has the labelled words, and Google searches by text. 
 - For 2 of the 22, Google returned no right product at all, so no order could get them.
-- **Brand first** was added after a real search: Google returned 27 Simplus coffee makers out of 40 and the top 3 showed none, because CLIP compares looks and can't tell brands apart. Products with the brand in the title now come first. In this test it changed 2 of the 4 screenshots with a brand and won one top-3 hit (16 to 17). On the Simplus search all 3 are now Simplus, and the first one's photo is the drip coffee maker in the picture, though its listing title says "Espresso Machine" (one listing covers several machines). The other two are espresso machines: more drip coffee makers were in the results, but their photos are covered in sale banners and scored lower.
-- **Brand + colour + item name** replaced the model's own phrase for branded items, because that phrase varies between tries: one try for a cream Casabrews machine was "cream espresso machine pressure gauge", and Google listed loose gauges. It changed the search for 3 of the 4 screenshots with a brand and won one more top-3 hit (17 to 18). The cost: a model name is dropped. "DeLonghi La Specialista espresso machine" became "DeLonghi silver espresso machine", and only 1 of the top 3 is still a La Specialista instead of all 3. The model's phrase is still one click away in the panel.
+- **Brand first** Products with the brand in the title come first. In this test it changed 2 of the 4 screenshots with a brand and won one top-3 hit (16 to 17). On the Simplus search all 3 are now Simplus, and the first one's photo is the drip coffee maker in the picture.
+- **Brand + colour + item name** replaced the model's own phrase for branded items, because that phrase varies between tries. 
+The cost: a model name is dropped. "DeLonghi La Specialista espresso machine" became "DeLonghi silver espresso machine", and only 1 of the top 3 is still a La Specialista instead of all 3.
 - **What grouping fixed:** in 10 of 22 screenshots the live top 3 repeated a title, often one shop listing several sizes. Grouping listings with the same title and photo brought that to 0.
 
 Run files: `backend/accuracy/runs/2026-12-28-ranking.json` (before grouping), `2026-12-28-ranking-grouped.json` (before brand first), `2026-12-30-ranking-brand-first.json` (before brand + colour + item name) and `2026-12-30-ranking-brand-query.json` (the table above).
@@ -226,7 +272,7 @@ What's in place, and how each part is tested. Attacks on the vision model, and w
 | Formulas in the Excel export | Text is always written as text, so `=HYPERLINK(...)` in an item name can't run. | `test_export.py` |
 | Links to scripts (`javascript:`) | The web app only renders `https://` links; the API validates shop links. | `App.test.tsx` |
 | The server is tricked into fetching internal addresses (SSRF) through a product photo link | Photos are downloaded only from the shops' image servers (an allow-list), over https on port 443, with no `user:password@`. Every address the name resolves to must be public (no localhost, private networks, link-local or the cloud metadata address). Redirects are followed by hand, at most 3, each checked again. 10 s timeout, 5 MB cap read in pieces, image content types only, then re-encoded. Known gap: the name is resolved again when connecting (DNS rebinding), which only matters if an allowed shop's DNS were hijacked. | `test_safe_fetch.py` |
-| The server used to fetch many photos (top-3 matching) | Results a shop's search page showed (`/matches`) are checked before anything is downloaded: product links must be `https://` pages on Shopee, Lazada or IKEA, at most 30 results, titles and prices validated. Photos go through the same safe download as above (shop image servers only). 8 downloads at a time and 20 s in all; a slow image server is skipped, not waited for. Google Shopping photos come only from Google's image servers (below). 30 comparisons a minute per user, for shop pages, Google matches and photo search together. The answer returns the shop's own names, prices and links unchanged: the models only compare pictures and text. | `test_matches.py` |
+| The server used to fetch many photos (top-3 matching) | Results a shop's search page showed (`/matches`) are validated before any download: product links must be `https://` pages on Shopee, Lazada or IKEA, at most 30 results, titles and prices validated. Photos go through the same safe download as above (shop image servers only). 8 downloads at a time with a 20s cap. A slow image server is skipped. Google Shopping photos come only from Google's image servers (below). 30 comparisons a minute per user, for shop pages, Google matches and photo search together. The answer returns the shop's own names, prices and links unchanged: the models only compare pictures and text. | `test_matches.py` |
 | The shopping search key, bill and results | The SerpApi key is read from `.env` (a `SecretStr`, never logged) and sent only to `serpapi.com` over https. Network errors are re-raised without the original message, which would contain the request URL and so the key. Per user 15 searches per 24 hours, everyone together 25 (a shop link lookup counts as one); a search is recorded before the limits are checked and given back if SerpApi failed. The same search phrase and country within 24 hours comes from our cache, free. Results are checked before use: product ids digits only, titles, shop names and prices validated, photos only from Google's 4 shopping image servers (`encrypted-tbn0` to `tbn3.gstatic.com`, exact names, not all of `gstatic.com`). The token for looking up a shop link stays on the server; the browser can only ask for the link of a product from a recent search, and only `https://` shop links are returned. | `test_shopping.py` |
 | The visual search bill and results | A visual search costs 1-2 SerpApi searches (the upload may count), so it has its own caps: per user 5 per 24 hours, everyone together 10, and each also counts towards the shopping caps above. Recorded before the limits are checked, given back if SerpApi failed. The same screenshot and country within 24 hours comes from our cache, free. The screenshot sent is the cleaned re-encoded JPEG (no metadata), shrunk under SerpApi's 500 KB limit; the key goes in the form body, never the URL. Results are checked: plain `https://` links only, social and video sites left out, photos only from Google's image servers, a price only if Google lists it in the country's currency (never guessed). The extension keeps the links the backend returned and opens only those, by rank, so the page can't make it open another address. | `test_visual.py` |
 | Text in a screenshot gives the model orders (prompt injection) | The prompt says never to follow text in the image. The answer must fit a strict schema (fixed fields, types and lengths), and search phrases are stripped to plain words. Prices and links never come from the model. Known gap: a false brand in a caption is believed (below). | `accuracy/attacks.py` (real model), `test_attacks.py` |
